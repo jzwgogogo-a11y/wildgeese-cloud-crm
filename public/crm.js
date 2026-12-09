@@ -703,7 +703,10 @@
         });
     }
     const senders = Array.isArray(crmState.museSenders) ? crmState.museSenders : [];
+    // 默认发件邮箱为公司统一邮箱 info@wildgeeseworkwear.com；
+    // 用户手动点选后以所选为准，各账号保存的邮箱仍可切换。
     const selectedSender = senders.find((x) => x.user_id === crmState.museSenderUserId)
+      || senders.find((x) => x.sender_email === "info@wildgeeseworkwear.com")
       || senders.find((x) => x.user_id === crmState.currentUser.id)
       || senders[0] || null;
 
@@ -1003,7 +1006,7 @@
           <div style="display:grid;gap:12px">
             <div>
               <label style="font-size:12px;color:#6b7280;font-weight:600">发件邮箱</label>
-              <input class="crm-in" id="set-email" value="${esc(st.sender_email || "sales@mail.wildgeeseworkwear.com")}" placeholder="sales@mail.wildgeeseworkwear.com" />
+              <input class="crm-in" id="set-email" value="${esc(st.sender_email || "info@wildgeeseworkwear.com")}" placeholder="info@wildgeeseworkwear.com" />
             </div>
             <div>
               <label style="font-size:12px;color:#6b7280;font-weight:600">落款署名（发给客户看的英文/品牌名）</label>
@@ -1383,7 +1386,7 @@
       ]);
       crmState.draftLang = draftRes.draft.lang;
       crmState.draftStage = draftRes.draft.stage || targetStage;
-      renderOutreachModal(lead, draftRes.draft, histRes.logs || [], histRes.fromEmail || "sales@mail.wildgeeseworkwear.com", fetchDraft);
+      renderOutreachModal(lead, draftRes.draft, histRes.logs || [], histRes.fromEmail || "info@wildgeeseworkwear.com", fetchDraft);
     };
 
     try {

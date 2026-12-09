@@ -4,7 +4,7 @@
 // 统一做登录鉴权（未登录返回 401），并注入 context.data.user。
 import { jsonResponse} from "../_utils.js";
 import { CRM_USERS} from "../_auth.js";
-import { getUserMailSettings} from "./crm-settings.js";
+import { getUserMailSettings, INFO_SENDER} from "./crm-settings.js";
 
 // 目前没有 LinkedIn 账号，搜客流程先跳过 LinkedIn 补决策人这一步，
 // 决策人/邮箱改走官网 Impressum/Team/Contact 页、Google 与展会/协会名录补全。
@@ -136,10 +136,15 @@ return jsonResponse({ ok: false, error: "invalid_json"}, 400);
 }
 body = body && typeof body === "object"? body: {};
 
-// 发件邮箱只能从已配置的账号发信设置里选（与「发信邮箱与签名」页同一数据源），
-// 前端传 senderUserId；传了不存在的账号时回落到当前登录账号。
-const senderUser = CRM_USERS.find((u) => u.id === String(body.senderUserId || "")) || currentUser;
-const senderSettings = await getUserMailSettings(env, senderUser.id);
+// 发件邮箱默认用公司统一邮箱 info@wildgeeseworkwear.com（前端传 senderUserId="info"
+// 或不传时都走 info@）；传具体账号 id 时改用该账号在「发信邮箱与签名」页保存的邮箱，
+// 原有账号邮箱保留为可选项。传了不存在的账号时回落到 info@ 默认。
+const requestedSenderId = String(body.senderUserId || "");
+const senderUser = CRM_USERS.find((u) => u.id === requestedSenderId) || null;
+const currentSettings = await getUserMailSettings(env, currentUser.id);
+const senderSettings = senderUser
+? await getUserMailSettings(env, senderUser.id)
+: { sender_email: INFO_SENDER.sender_email, sender_name: currentSettings.sender_name || INFO_SENDER.sender_name };
 
 const customerTypes = (Array.isArray(body.customerTypes)
 ? body.customerTypes.filter((t) => CUSTOMER_TYPE_OPTIONS.includes(t))
@@ -166,7 +171,7 @@ minScore: cfg.minScore,
 productKeywords: cfg.productKeywords,
 industry: cfg.industry,
 customerTypes: cfg.customerTypes,
-senderUserId: senderUser.id,
+senderUserId: senderUser ? senderUser.id : INFO_SENDER.user_id,
 senderName: cfg.senderName,
 senderEmail: cfg.senderEmail,
 linkedinEnabled: LINKEDIN_ENABLED

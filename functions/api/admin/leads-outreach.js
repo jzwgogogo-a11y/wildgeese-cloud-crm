@@ -538,7 +538,7 @@ export async function onRequestGet(context) {
   const leadId = Number(url.searchParams.get("leadId"));
   const userId = (context.data && context.data.user && context.data.user.id) || "jiangziwen";
   const userSettings = await getUserMailSettings(env, userId);
-  const fromEmail = userSettings.sender_email || (env && env.OUTREACH_FROM_EMAIL) || "sales@mail.wildgeeseworkwear.com";
+  const fromEmail = userSettings.sender_email || (env && env.OUTREACH_FROM_EMAIL) || "info@wildgeeseworkwear.com";
 
   await ensureColumns(env, [["crm_email_logs","stage","TEXT DEFAULT ''"]]);
   try {
@@ -608,7 +608,7 @@ export async function onRequestPost(context) {
       return jsonResponse({ ok: false, error: "subject_and_body_required" }, 400);
     }
 
-    const fromAddr = userSettings.sender_email || (env && env.OUTREACH_FROM_EMAIL) || "sales@mail.wildgeeseworkwear.com";
+    const fromAddr = userSettings.sender_email || (env && env.OUTREACH_FROM_EMAIL) || "info@wildgeeseworkwear.com";
     const operator = (context.data && context.data.user && context.data.user.name) || "蒋子文";
     const prevCount = Number(lead.email_count || 0);
     const followDays = prevCount === 0 ? 3 : prevCount === 1 ? 7 : 14;

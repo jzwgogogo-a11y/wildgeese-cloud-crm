@@ -3,8 +3,17 @@ import { CRM_USERS } from "../_auth.js";
 import { ensureColumns } from "../_schema.js";
 const TPL_EXTRA=[["crm_user_settings","templates_json","TEXT DEFAULT '{}'"]];
 
+// 公司统一发件邮箱：开发信默认从 info@ 发出，作为独立选项出现在发件邮箱选择里；
+// 各账号在「发信邮箱与签名」页保存的邮箱仍保留为可选项，不受影响。
+export const INFO_SENDER = {
+  user_id: "info",
+  name: "WILD GEESE",
+  sender_email: "info@wildgeeseworkwear.com",
+  sender_name: "WILD GEESE"
+};
+
 const DEFAULTS = {
-  sender_email: "sales@mail.wildgeeseworkwear.com",
+  sender_email: "info@wildgeeseworkwear.com",
   sender_name: "Wild Geese Workwear",
   whatsapp: "+86 18552709488",
   phone: "+86 15050511528"
@@ -48,6 +57,10 @@ export async function onRequestGet(context) {
       sender_email: s.sender_email,
       sender_name: s.sender_name
     });
+  }
+  // info@ 作为默认发件选项置顶；若某账号已把发件邮箱设为 info@，不重复添加。
+  if (!senders.some((x) => x.sender_email === INFO_SENDER.sender_email)) {
+    senders.unshift({ ...INFO_SENDER, is_default: true });
   }
   return jsonResponse({ ok: true, user: currentUser, settings, senders });
 }
