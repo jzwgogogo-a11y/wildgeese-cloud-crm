@@ -61,8 +61,10 @@ export function normalizeCustomsCount(val, status) {
 }
 
 // 线索分库：scraped=抓取库（搜客抓取总库）/ key=关键线索库
-// 自动升级规则（页面同步说明）：已回复/高意向/已成交自动进关键线索库；
-// 新入库时价值分 ≥75 且关键信息完整度 ≥70% 也自动进关键库；其余先进抓取库，手动可升/可移回。
+// 自动升级规则（页面同步说明，用户 2026-12-09 定）：综合价值分 ≥85 分自动流入关键线索库
+// （总分上限 100=静态80+动态20，85 分即 S 级；不再设信息完整度门槛）；
+// 已回复/高意向/已成交也自动进关键线索库；其余先进抓取库，手动可升/可移回
+// （≥85 分手动移回后，下次列表刷新/编辑会按规则再次自动升入）。
 export const KEY_STATUSES = new Set(["replied", "qualified", "won"]);
 export function normalizeLeadLibrary(val, status) {
   const s = String(val || "").trim().toLowerCase();
@@ -111,6 +113,15 @@ export async function ensureLeadLibraries(env) {
   try {
     await env.DB.prepare(`UPDATE crm_leads SET lead_library='key' WHERE (lead_library IS NULL OR lead_library='') AND status IN ('replied','qualified','won')`).run();
     await env.DB.prepare(`UPDATE crm_leads SET lead_library='scraped' WHERE lead_library IS NULL OR lead_library=''`).run();
+    // 85 分以上自动流入关键线索库（含存量）：逐家按综合分评估后升级
+    const { results } = await env.DB.prepare(
+      `SELECT id, company, contact, contact_title, email, phone, whatsapp, website, country, business_type, product_tags, source, muse_channel, status, quality_grade, company_size, employee_range, customs_import_count_12m, customs_status, email_count, notes FROM crm_leads WHERE lead_library='scraped'`
+    ).all();
+    for (const row of results || []) {
+      if (evaluateLeadQuality(row).quality_score >= 85) {
+        await env.DB.prepare(`UPDATE crm_leads SET lead_library='key' WHERE id=?`).bind(row.id).run();
+      }
+    }
   } catch {}
 }
 
@@ -696,10 +707,10 @@ export async function onRequestPost(context) {
         key_person_title: keyPersonTitle, key_person_phone: keyPersonPhone, key_person_status: keyPersonStatus
       });
       // 分库归属：显式指定优先；已回复/高意向/成交自动关键库；
-      // 价值分≥75 且完整度≥70% 自动关键库；其余进抓取库
+      // 综合价值分≥85 自动流入关键线索库；其余进抓取库
       const leadLibrary = ["key", "scraped"].includes(String(requestedLibrary || "").toLowerCase())
         ? String(requestedLibrary).toLowerCase()
-        : (KEY_STATUSES.has(status) || (evaluated.quality_score >= 75 && evaluated.completeness.percent >= 70) ? "key" : "scraped");
+        : (KEY_STATUSES.has(status) || evaluated.quality_score >= 85 ? "key" : "scraped");
 
       if (minScore > 0 && evaluated.quality_score < minScore) {
         filteredLowScore += 1;
@@ -858,6 +869,15 @@ export async function onRequestPut(context) {
 
   try {
     await env.DB.prepare(`UPDATE crm_leads SET ${sets.join(", ")} WHERE id = ?`).bind(...binds).run();
+    // 自动升级：未显式指定所属库时，综合分 ≥85 自动流入关键线索库
+    if (body.lead_library === undefined) {
+      try {
+        const row = await env.DB.prepare(`SELECT * FROM crm_leads WHERE id = ?`).bind(id).first();
+        if (row && row.lead_library !== "key" && evaluateLeadQuality(row).quality_score >= 85) {
+          await env.DB.prepare(`UPDATE crm_leads SET lead_library='key' WHERE id = ?`).bind(id).run();
+        }
+      } catch {}
+    }
     return jsonResponse({ ok: true });
   } catch (e) {
     return jsonResponse({ ok: false, error: "server_error", detail: String(e && e.message || e) }, 500);
