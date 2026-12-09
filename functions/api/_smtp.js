@@ -193,7 +193,7 @@ function wrap76(s) {
   return s.replace(/(.{76})/g, "$1\r\n");
 }
 
-function buildMessage({ fromEmail, fromName, to, subject, body }) {
+function buildMessage({ fromEmail, fromName, to, subject, body, html }) {
   const domain = fromEmail.split("@")[1] || "wildgeeseworkwear.com";
   const msgId = `<${Date.now()}.${Math.random().toString(36).slice(2, 10)}@${domain}>`;
   const headers = [
@@ -202,12 +202,21 @@ function buildMessage({ fromEmail, fromName, to, subject, body }) {
     `Subject: ${encodeHeader(subject)}`,
     `Date: ${new Date().toUTCString()}`,
     `Message-ID: ${msgId}`,
-    "MIME-Version: 1.0",
-    "Content-Type: text/plain; charset=utf-8",
-    "Content-Transfer-Encoding: base64"
+    "MIME-Version: 1.0"
   ];
-  const bodyB64 = wrap76(b64encode(new TextEncoder().encode(String(body || "").replace(/\r?\n/g, "\r\n"))));
-  return headers.join("\r\n") + "\r\n\r\n" + bodyB64 + "\r\n";
+  const textB64 = wrap76(b64encode(new TextEncoder().encode(String(body || "").replace(/\r?\n/g, "\r\n"))));
+  if (!html) {
+    headers.push("Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: base64");
+    return headers.join("\r\n") + "\r\n\r\n" + textB64 + "\r\n";
+  }
+  // multipart/alternative：纯文本兜底 + HTML 版（带打开像素/点击追踪链接）
+  const boundary = "wg_" + Math.random().toString(36).slice(2, 14) + Date.now().toString(36);
+  const htmlB64 = wrap76(b64encode(new TextEncoder().encode(String(html).replace(/\r?\n/g, "\r\n"))));
+  headers.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
+  return headers.join("\r\n") + "\r\n\r\n" +
+    `--${boundary}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${textB64}\r\n` +
+    `--${boundary}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${htmlB64}\r\n` +
+    `--${boundary}--\r\n`;
 }
 
 class SmtpConn {
@@ -260,7 +269,7 @@ function smtpErrorText(reply) {
   return `SMTP 错误 ${reply.code}：${String(reply.text || "").slice(0, 200)}`;
 }
 
-export async function sendViaSmtp(env, { fromEmail, fromName, to, subject, body }) {
+export async function sendViaSmtp(env, { fromEmail, fromName, to, subject, body, html }) {
   const from = normalizeEmail(fromEmail);
   const rcpt = String(to || "").trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rcpt)) throw new Error("收件邮箱格式不正确");
@@ -292,7 +301,7 @@ export async function sendViaSmtp(env, { fromEmail, fromName, to, subject, body 
     await conn.cmd(`MAIL FROM:<${from}>`, [250]);
     await conn.cmd(`RCPT TO:<${rcpt}>`, [250, 251]);
     await conn.cmd("DATA", [354]);
-    await conn.writer.write(new TextEncoder().encode(buildMessage({ fromEmail: from, fromName, to: rcpt, subject, body }) + ".\r\n"));
+    await conn.writer.write(new TextEncoder().encode(buildMessage({ fromEmail: from, fromName, to: rcpt, subject, body, html }) + ".\r\n"));
     reply = await conn.readReply();
     if (reply.code !== 250) throw new Error(smtpErrorText(reply));
     try { await conn.cmd("QUIT", [221]); } catch {}

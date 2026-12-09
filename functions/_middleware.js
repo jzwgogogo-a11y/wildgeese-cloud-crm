@@ -10,6 +10,12 @@ export async function onRequest(context) {
     return next();
   }
 
+  // 开发信打开/点击追踪：收件人邮件客户端触发，无登录态；接口只认随机 token、
+  // 只返回透明图或跳转官网，不暴露任何后台数据
+  if (path.startsWith("/api/track/")) {
+    return next();
+  }
+
   // Protect everything else (HTML UI + /api/admin/*)
   const auth = await isAuthorizedRequest(request, env);
   if (!auth.ok) {

@@ -1,6 +1,7 @@
 import { jsonResponse } from "../_utils.js";
 import { CRM_USERS, resolveCrmUser } from "../_auth.js";
 import { ensureColumns, LEAD_EXTRA } from "../_schema.js";
+import { leadTrackingMap } from "../_email_tracking.js";
 
 const VALID_STATUS = new Set(["new", "emailed", "replied", "qualified", "won", "bounced", "archived"]);
 const VALID_LANG = new Set(["en", "de", "fr", "es", "pt", "ru", "ar", "zh"]);
@@ -183,7 +184,8 @@ function inferTags(row) {
  *   6. 市场与信息完整（3）：市场等级 2 / 1.25 + 官网 0.5 + 上下游各 0.25
  * 待核基线说明：字段没补全不等于差，未查项给中性基线、已查无结果给低分、
  * 已核实好给满分——存量线索不因未补全被全打低分，补全后分数继续拉开。
- * 动态互动（20）：已发信无退信 +2（发 3 封以上 +3）/ 已回复 +10 / 高意向 +18 / 已成交 +20。
+ * 动态互动（20）：已发信无退信 +2（发 3 封以上 +3）/ 真人打开开发信 +6 / 点击官网链接 +8
+ * （只数真人打开，机器/预取打开不加分）/ 已回复 +10 / 高意向 +18 / 已成交 +20。
  */
 const SENIOR_TITLE_RE = /(ceo|owner|founder|co-founder|president|managing director|\bmd\b|geschäftsführer|geschaeftsfuehrer|inhaber|prokurist|einkaufsleiter|purchasing manager|procurement manager|head of|director|general manager|采购经理|采购负责人|总经理|老板|总监)/i;
 const MID_TITLE_RE = /(manager|buyer|purchasing|procurement|einkauf|sourcing|supply chain|product|category|merchandising|import|partner|\bvp\b|经理|主管|负责人)/i;
@@ -338,12 +340,17 @@ export function evaluateLeadQuality(row) {
     reachPts + decisionPts + productPts + channelPts + scalePts + customsPts + marketPts + infoPts));
   if (isCompetitor) staticScore = Math.min(staticScore, 44); // 同行封顶：不入库、不进关键库
 
-  // 7. 动态互动加分 (20)
+  // 7. 动态互动加分 (20)：打开/点击只数真人（机器预取不加分，防刷分）
+  const tracking = row.email_tracking || {};
+  const humanOpens = Number(tracking.open_count || 0);
+  const humanClicks = Number(tracking.click_count || 0);
   let engagePts = 0;
   let engageLabel = "冷线索（尚未互动）";
   if (status === "won") { engagePts = 20; engageLabel = "已成交客户"; }
   else if (status === "qualified") { engagePts = 18; engageLabel = "高意向（样衣/报价推进）"; }
   else if (status === "replied") { engagePts = 10; engageLabel = "客户已回复"; }
+  else if (!isBounced && humanClicks > 0) { engagePts = 8; engageLabel = `已点击开发信链接 ${humanClicks} 次`; }
+  else if (!isBounced && humanOpens > 0) { engagePts = 6; engageLabel = `已打开开发信 ${humanOpens} 次（真人打开）`; }
   else if (!isBounced && (status === "emailed" || Number(row.email_count || 0) > 0)) {
     engagePts = Number(row.email_count || 0) >= 3 ? 3 : 2;
     engageLabel = engagePts === 3 ? "已多轮发信无退信" : "已发信无退信";
@@ -391,6 +398,16 @@ export function evaluateLeadQuality(row) {
     channel_confidence: channelConfidence,
     is_competitor: isCompetitor,
     lead_library: normalizeLeadLibrary(row.lead_library, status),
+    email_tracking: {
+      tracked_sent: Number(tracking.tracked_sent || 0),
+      open_count: humanOpens,
+      machine_open_count: Number(tracking.machine_open_count || 0),
+      click_count: humanClicks,
+      first_open_at: tracking.first_open_at || "",
+      last_open_at: tracking.last_open_at || "",
+      last_click_at: tracking.last_click_at || ""
+    },
+    opened_no_reply: humanOpens > 0 && !["replied", "qualified", "won", "bounced", "archived"].includes(status),
     key_person_status: keyStatus,
     completeness: leadCompleteness(row)
   };
@@ -459,6 +476,7 @@ export async function onRequestGet(context) {
   const verdictParam = (url.searchParams.get("channelVerdict") || "").trim();
   const verdictFilter = verdictParam ? normalizeChannelVerdict(verdictParam) : "";
   const excludeCompetitor = url.searchParams.get("excludeCompetitor") === "1";
+  const openedNoReplyOnly = url.searchParams.get("openedNoReply") === "1";
   const dueOnly = url.searchParams.get("dueOnly") === "1";
   const sort = (url.searchParams.get("sort") || "quality").trim();
   const q = (url.searchParams.get("q") || "").trim();
@@ -511,7 +529,8 @@ export async function onRequestGet(context) {
     try { const c = binds.length ? await env.DB.prepare(countSql).bind(...binds).first() : await env.DB.prepare(countSql).first(); totalFiltered = Number(c && c.n || 0); } catch {}
     const stmt = env.DB.prepare(sql);
     const { results } = binds.length ? await stmt.bind(...binds).all() : await stmt.all();
-    let items = (results || []).map(evaluateLeadQuality);
+    const trackMap = await leadTrackingMap(env, (results || []).map((r) => r.id));
+    let items = (results || []).map((r) => evaluateLeadQuality({ ...r, email_tracking: trackMap.get(r.id) || {} }));
 
     if (quality === "SA") {
       items = items.filter((it) => it.quality_grade === "S" || it.quality_grade === "A");
@@ -525,6 +544,7 @@ export async function onRequestGet(context) {
     if (privateLabelOnly) items = items.filter((it) => it.is_private_label);
     if (verdictFilter) items = items.filter((it) => it.channel_verdict === verdictFilter);
     if (excludeCompetitor) items = items.filter((it) => !it.is_competitor);
+    if (openedNoReplyOnly) items = items.filter((it) => it.opened_no_reply);
     if (dueOnly) {
       items = items.filter((it) => it.next_follow_at && it.next_follow_at <= today && !["won", "archived", "bounced"].includes(it.status));
     }
@@ -544,7 +564,7 @@ export async function onRequestGet(context) {
     }
 
     if (format === "csv") {
-      const headers = ["ID", "公司名称", "联系人", "职位", "邮箱", "电话", "WhatsApp", "官网", "国家", "语言", "业务类型", "品类标签", "来源", "获客途径", "负责人", "等级", "综合分", "状态", "预计金额", "币种", "下一步动作", "丢单/搁置原因", "客户规模", "员工数区间", "规模判断依据", "海关近12月进口次数", "最近进口时间", "海关数据来源", "海关核查状态", "所属库", "信息完整度", "缺失信息", "法人/董事总经理", "关键负责人", "关键负责人职位", "关键负责人邮箱", "关键负责人电话", "关键负责人来源", "关键负责人核查状态", "关键负责人备注", "渠道判定", "判定依据", "把握程度", "上游供应商/合作方", "下游客户/渠道", "海关主要来源国", "海关主要供应商", "海关货量/金额", "海关记录明细", "已发信数", "下次跟进", "备注", "创建时间"];
+      const headers = ["ID", "公司名称", "联系人", "职位", "邮箱", "电话", "WhatsApp", "官网", "国家", "语言", "业务类型", "品类标签", "来源", "获客途径", "负责人", "等级", "综合分", "状态", "预计金额", "币种", "下一步动作", "丢单/搁置原因", "客户规模", "员工数区间", "规模判断依据", "海关近12月进口次数", "最近进口时间", "海关数据来源", "海关核查状态", "所属库", "信息完整度", "缺失信息", "法人/董事总经理", "关键负责人", "关键负责人职位", "关键负责人邮箱", "关键负责人电话", "关键负责人来源", "关键负责人核查状态", "关键负责人备注", "渠道判定", "判定依据", "把握程度", "上游供应商/合作方", "下游客户/渠道", "海关主要来源国", "海关主要供应商", "海关货量/金额", "海关记录明细", "已发信数", "开发信打开次数(真人)", "开发信点击次数", "最近打开时间", "下次跟进", "备注", "创建时间"];
       const lines = [headers.map(escapeCsvCell).join(",")];
       for (const r of items) {
         lines.push([
@@ -561,7 +581,8 @@ export async function onRequestGet(context) {
           { found: "已找到", not_found: "未找到", unchecked: "未查" }[r.key_person_status] || "未查", r.key_person_note || "",
           CHANNEL_VERDICT_LABEL[r.channel_verdict] || "未判定", r.channel_basis || "", { high: "高", medium: "中", low: "低" }[r.channel_confidence] || "",
           r.upstream_partners || "", r.downstream_customers || "", r.customs_origin_countries || "", r.customs_main_suppliers || "", r.customs_volume || "", r.customs_detail || "",
-          r.email_count, r.next_follow_at, r.notes, r.created_at
+          r.email_count, r.email_tracking ? r.email_tracking.open_count : 0, r.email_tracking ? r.email_tracking.click_count : 0,
+          r.email_tracking ? r.email_tracking.last_open_at : "", r.next_follow_at, r.notes, r.created_at
         ].map(escapeCsvCell).join(","));
       }
       return new Response("\uFEFF" + lines.join("\r\n"), {
@@ -575,9 +596,10 @@ export async function onRequestGet(context) {
     }
 
     const allRes = await env.DB.prepare(
-      `SELECT status, country, next_follow_at, email, contact, contact_title, phone, whatsapp, business_type, product_tags, source, muse_channel, email_count, notes, website, quality_grade, company_size, employee_range, customs_import_count_12m, customs_status, lead_library, upstream_partners, downstream_customers, customs_origin_countries, customs_main_suppliers, customs_volume, customs_detail, legal_representative, key_person_name, key_person_title, key_person_email, key_person_phone, key_person_source, key_person_status, channel_verdict, channel_basis, channel_confidence FROM crm_leads`
+      `SELECT id, status, country, next_follow_at, email, contact, contact_title, phone, whatsapp, business_type, product_tags, source, muse_channel, email_count, notes, website, quality_grade, company_size, employee_range, customs_import_count_12m, customs_status, lead_library, upstream_partners, downstream_customers, customs_origin_countries, customs_main_suppliers, customs_volume, customs_detail, legal_representative, key_person_name, key_person_title, key_person_email, key_person_phone, key_person_source, key_person_status, channel_verdict, channel_basis, channel_confidence FROM crm_leads`
     ).all();
-    const allRows = (allRes.results || []).map(evaluateLeadQuality);
+    const allTrackMap = await leadTrackingMap(env, (allRes.results || []).map((r) => r.id));
+    const allRows = (allRes.results || []).map((r) => evaluateLeadQuality({ ...r, email_tracking: allTrackMap.get(r.id) || {} }));
     const stats = {
       total: allRows.length,
       newCount: 0,
@@ -587,7 +609,7 @@ export async function onRequestGet(context) {
       dueFollowCount: 0,
       qualitySCount: 0,
       qualityACount: 0,
-      qualitySACount: 0, scrapedCount: 0, keyCount: 0, competitorCount: 0
+      qualitySACount: 0, scrapedCount: 0, keyCount: 0, competitorCount: 0, openedNoReplyCount: 0
     };
     const countryMap = {};
     const channelMap = {};
@@ -599,6 +621,7 @@ export async function onRequestGet(context) {
 
       if (r.lead_library === "key") stats.keyCount += 1; else stats.scrapedCount += 1;
       if (r.is_competitor) stats.competitorCount += 1;
+      if (r.opened_no_reply) stats.openedNoReplyCount += 1;
       if (r.quality_grade === "S") stats.qualitySCount += 1;
       if (r.quality_grade === "A") stats.qualityACount += 1;
       if (r.quality_grade === "S" || r.quality_grade === "A") stats.qualitySACount += 1;

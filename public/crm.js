@@ -93,6 +93,7 @@
     privateLabelOnly: false,
     channelVerdictFilter: "",
     excludeCompetitor: false,
+    openedNoReplyOnly: false,
     dueOnly: false,
     sortBy: "quality",
     q: "",
@@ -231,6 +232,16 @@
       #crm .crm-qbar { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
       #crm .crm-qchip { padding:5px 11px; border-radius:999px; border:1px solid #e5e7eb; background:#fff; color:#374151; font-size:12px; font-weight:600; cursor:pointer; }
       #crm .crm-qchip.on { background:#fff7ed; border-color:#ea580c; color:#c2410c; }
+      #crm .crm-sort-seg { display:inline-flex; gap:4px; flex-wrap:wrap; align-items:center; }
+      #crm .crm-sort-seg button { padding:5px 11px; border-radius:999px; border:1px solid #e5e7eb; background:#fff; color:#374151; font-size:12px; font-weight:600; cursor:pointer; }
+      #crm .crm-sort-seg button.on { background:#111827; border-color:#111827; color:#fff; }
+      #crm details.crm-more { position:relative; display:inline-block; }
+      #crm details.crm-more > summary { list-style:none; cursor:pointer; padding:6px 11px; border-radius:8px; border:1px solid #e5e7eb; background:#fff; color:#1f2937; font-size:12px; font-weight:600; }
+      #crm details.crm-more > summary::-webkit-details-marker { display:none; }
+      #crm details.crm-more .crm-more-menu { position:absolute; right:0; top:calc(100% + 4px); z-index:50; display:flex; flex-direction:column; gap:4px; background:#fff; border:1px solid #e5e7eb; border-radius:10px; padding:6px; box-shadow:0 10px 30px rgba(15,23,42,.15); min-width:130px; }
+      #crm details.crm-more .crm-more-menu .crm-btn { text-align:left; white-space:nowrap; }
+      #crm details.crm-fold > summary { cursor:pointer; font-size:12px; color:#6b7280; font-weight:600; }
+      @media (max-width:640px) { #crm .crm-bar input { min-width:0; max-width:none; } #crm details.crm-more .crm-more-menu { right:auto; left:0; } }
       #crm .crm-score-btn { border:0; cursor:pointer; display:inline-flex; align-items:center; gap:4px; padding:2px 9px; border-radius:999px; font-size:11px; font-weight:700; transition:transform .12s; }
       #crm .crm-score-btn:hover { transform:translateY(-1px); }
       #crm .crm-grade-s { background:#fae8ff; color:#86198f; border:1px solid #e879f9; }
@@ -278,6 +289,7 @@
     if (crmState.privateLabelOnly) params.set("privateLabel", "1");
     if (crmState.channelVerdictFilter) params.set("channelVerdict", crmState.channelVerdictFilter);
     if (crmState.excludeCompetitor) params.set("excludeCompetitor", "1");
+    if (crmState.openedNoReplyOnly) params.set("openedNoReply", "1");
     if (crmState.dueOnly) params.set("dueOnly", "1");
     if (crmState.sortBy) params.set("sort", crmState.sortBy);
     if (crmState.q) params.set("q", crmState.q);
@@ -318,6 +330,7 @@
     crmState.privateLabelOnly = false;
     crmState.channelVerdictFilter = "";
     crmState.excludeCompetitor = false;
+    crmState.openedNoReplyOnly = false;
     crmState.channelFilter = "";
     crmState.sizeFilter = "";
   }
@@ -335,28 +348,30 @@
           <p class="date">WILD GEESE · 当前登录：<b>${esc(crmState.currentUser.name)}</b> <button type="button" class="crm-btn" id="crm-switch-user" style="padding:2px 8px;margin-left:6px;font-size:11px">切换账号</button></p>
           <h1>获客线索</h1>
         </div>
-        <div class="head-acts" style="display:flex;gap:8px;flex-wrap:wrap">
-          <button type="button" class="crm-btn" id="crm-sync-inq">同步官网询盘</button>
-          <button type="button" class="crm-btn" id="crm-import-btn">导入 CSV / JSON</button>
-          <button type="button" class="crm-btn" id="crm-export-btn">导出 CSV</button>
+        <div class="head-acts" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button type="button" class="crm-btn primary" id="crm-add-btn">+ 新增线索</button>
+          <details class="crm-more"><summary>更多</summary><div class="crm-more-menu">
+            <button type="button" class="crm-btn" id="crm-sync-inq">同步官网询盘</button>
+            <button type="button" class="crm-btn" id="crm-import-btn">导入 CSV / JSON</button>
+            <button type="button" class="crm-btn" id="crm-export-btn">导出 CSV</button>
+          </div></details>
         </div>
       </div>
 
       <div class="panel stats" style="margin-bottom:16px">
-        <div class="stat crm-stat-click ${isAllActive && (crmState.tab === "scraped" || crmState.tab === "key") ? "on" : ""}" id="stat-all" title="点击查看全部线索">
+        <div class="stat">
           <div class="stat-l">总线索</div>
           <div class="stat-v"><span>${s.total}</span><small>家</small></div>
         </div>
-        <div class="stat crm-stat-click ${crmState.qualityFilter === "SA" ? "on" : ""}" id="stat-sa" title="点击筛选 S/A 级重点客户">
+        <div class="stat">
           <div class="stat-l">★ S/A 级重点客户</div>
           <div class="stat-v"><span style="color:#b45309">${saCount}</span><small>家</small></div>
         </div>
-        <div class="stat crm-stat-click ${crmState.statusFilter === "new" ? "on" : ""}" id="stat-new" title="点击筛选待发首封客户">
+        <div class="stat">
           <div class="stat-l">待发首封</div>
           <div class="stat-v"><span style="color:#1d4ed8">${s.newCount || 0}</span><small>家</small></div>
         </div>
-        <div class="stat crm-stat-click ${crmState.dueOnly ? "on" : ""}" id="stat-due" title="点击筛选今日到期跟进客户">
+        <div class="stat">
           <div class="stat-l">今日待跟进</div>
           <div class="stat-v"><span style="color:${s.dueFollowCount > 0 ? "#dc2626" : "#111827"}">${s.dueFollowCount || 0}</span><small>家</small></div>
         </div>
@@ -382,33 +397,6 @@
       });
     });
 
-    document.getElementById("stat-all").addEventListener("click", () => {
-      crmState.tab = "scraped";
-      clearQuickFilters();
-      loadLeads();
-    });
-    document.getElementById("stat-sa").addEventListener("click", () => {
-      crmState.tab = "scraped";
-      const next = crmState.qualityFilter === "SA" ? "" : "SA";
-      clearQuickFilters();
-      crmState.qualityFilter = next;
-      loadLeads();
-    });
-    document.getElementById("stat-new").addEventListener("click", () => {
-      crmState.tab = "scraped";
-      const next = crmState.statusFilter === "new" ? "" : "new";
-      clearQuickFilters();
-      crmState.statusFilter = next;
-      loadLeads();
-    });
-    document.getElementById("stat-due").addEventListener("click", () => {
-      crmState.tab = "scraped";
-      const next = !crmState.dueOnly;
-      clearQuickFilters();
-      crmState.dueOnly = next;
-      if (next) crmState.sortBy = "urgent";
-      loadLeads();
-    });
 
     document.getElementById("crm-switch-user").addEventListener("click", async () => {
       await fetch("/api/auth/otp", {
@@ -504,6 +492,13 @@
               <div style="font-size:11px;color:${isDue ? "#dc2626;font-weight:700" : "#6b7280"};margin-top:4px">
                 已发 ${item.email_count || 0} 封${item.next_follow_at ? " · " + (isDue ? "待跟进 " : "跟进 ") + esc(item.next_follow_at) : ""}
               </div>
+              ${item.email_tracking && item.email_tracking.click_count > 0
+                ? `<div style="margin-top:3px"><span class="crm-pill done" title="对方点了开发信里的官网链接（最近 ${esc(item.email_tracking.last_click_at || "")}）。只统计后台直发的邮件">已点击链接 ${item.email_tracking.click_count} 次</span></div>`
+                : item.email_tracking && item.email_tracking.open_count > 0
+                ? `<div style="margin-top:3px"><span class="crm-pill info" title="对方打开过开发信（首次 ${esc(item.email_tracking.first_open_at || "")}，最近 ${esc(item.email_tracking.last_open_at || "")}）。打开靠图片加载判断，是参考信号：屏蔽图片看不到，Apple 隐私预加载可能造成疑似打开（已单独标注、不计入）">已打开 ${item.email_tracking.open_count} 次${item.opened_no_reply ? " · 未回复，优先跟进" : ""}</span></div>`
+                : item.email_tracking && item.email_tracking.machine_open_count > 0
+                ? `<div style="margin-top:3px"><span class="crm-pill muted" title="只有邮箱安全扫描/隐私预加载的疑似自动打开，不算真人打开、不加分">疑似自动打开 ${item.email_tracking.machine_open_count} 次</span></div>`
+                : ""}
             </td>
             <td>
               <div class="crm-acts">
@@ -512,10 +507,12 @@
                   ? `<button type="button" class="crm-btn" data-library-id="${item.id}" data-library-to="scraped" title="移回抓取库">移回抓取库</button>`
                   : `<button type="button" class="crm-btn" data-library-id="${item.id}" data-library-to="key" title="升为关键线索，之后重点补全上下游/海关/关键负责人">升为关键线索</button>`}
                 <button type="button" class="crm-btn" data-detail-id="${item.id}">详情</button>
-                <button type="button" class="crm-btn" data-edit-id="${item.id}">编辑</button>
-                ${!["replied","qualified","won"].includes(item.status) ? `<button type="button" class="crm-btn" data-replied-id="${item.id}" title="客户已回复，停止后续跟进节奏">已回复</button>` : ""}
-                ${item.status !== "bounced" ? `<button type="button" class="crm-btn" data-bounce-id="${item.id}" title="标记为退信无效并降权">退信</button>` : ""}
-                <button type="button" class="crm-btn danger" data-del-id="${item.id}">删</button>
+                <details class="crm-more"><summary>更多</summary><div class="crm-more-menu">
+                  <button type="button" class="crm-btn" data-edit-id="${item.id}">编辑补录</button>
+                  ${!["replied","qualified","won"].includes(item.status) ? `<button type="button" class="crm-btn" data-replied-id="${item.id}" title="客户已回复，停止后续跟进节奏">标记已回复</button>` : ""}
+                  ${item.status !== "bounced" ? `<button type="button" class="crm-btn" data-bounce-id="${item.id}" title="标记为退信无效并降权">标记退信</button>` : ""}
+                  <button type="button" class="crm-btn danger" data-del-id="${item.id}">删除线索</button>
+                </div></details>
               </div>
             </td>
           </tr>`;
@@ -523,30 +520,30 @@
       : `<tr><td colspan="7" style="text-align:center;padding:36px;color:#9ca3af">${isKey ? "关键线索库暂无符合条件的客户，可在抓取库点「升为关键线索」，或等客户回复后自动升级" : "当前条件下抓取库暂无线索"}，可清空筛选，或切到「自动化搜客」让 Muse 批量挖掘</td></tr>`;
 
     const isMine = crmState.ownerFilter === crmState.currentUser.name;
-    const hasActiveChip = isMine || crmState.qualityFilter || crmState.directEmailOnly || crmState.hasContactOnly || crmState.privateLabelOnly || crmState.excludeCompetitor || crmState.channelVerdictFilter || crmState.dueOnly;
+    const hasActiveChip = isMine || crmState.qualityFilter || crmState.hasContactOnly || crmState.openedNoReplyOnly || crmState.channelVerdictFilter || crmState.dueOnly || crmState.statusFilter || crmState.countryFilter || crmState.channelFilter || crmState.sizeFilter;
 
     container.innerHTML = `
-      <div style="background:${isKey ? "#fff7ed" : "#f8fafc"};border:1px solid ${isKey ? "#fdba74" : "#e2e8f0"};border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12px;color:#374151;line-height:1.7">
+      <div style="background:${isKey ? "#fff7ed" : "#f8fafc"};border:1px solid ${isKey ? "#fdba74" : "#e2e8f0"};border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:12px;color:#374151;line-height:1.7">
         ${isKey
-          ? "<b>关键线索库</b>：重点客户，信息要补全——法人/董事总经理、关键负责人（采购/决策）姓名职位与直联、上游供应商、下游客户/渠道、海关记录明细。列表「信息完整度」会标出还缺什么；点公司名或「详情」打开分栏详情（公司概况/关键负责人/海关记录/上下游/联系与跟进/评分拆解），点「编辑」补录。"
-          : "<b>抓取库</b>：自动化搜客抓取进来的总库，先在这里筛选。点「升为关键线索」进入关键线索库重点补全信息。"}
-        <br>自动升级规则（不黑箱）：客户<b>已回复 / 高意向 / 已成交</b>自动进关键线索库；静态价值分 <b>≥75 分</b>（静态满分 80）自动流入关键线索库；其余先进抓取库。手动升/移回随时可改（≥75 分移回后刷新列表会按规则再次自动升入）。<b>同行制造商</b>（有工厂做代工贴牌，含国内代工同行）评分封顶 44 分，搜客不入库、不自动升关键库；判定依据点详情看。
+          ? "<b>关键线索库</b>：重点客户，点公司名看分栏详情，「信息完整度」标出还缺什么。"
+          : "<b>抓取库</b>：搜客抓取的总库，在这里筛选，点「升为关键线索」重点跟进。"}
+        <details class="crm-fold" style="display:inline-block;margin-left:6px"><summary style="display:inline">升级与评分规则</summary>
+          <div style="margin-top:6px">自动升级：<b>已回复 / 高意向 / 已成交</b>，或静态价值分 <b>≥75 分</b>（满分 80），自动进关键线索库；手动升/移回随时可改（≥75 分移回后刷新会再次自动升入）。<b>同行制造商</b>（有工厂做代工贴牌，含国内代工）评分封顶 44 分，搜客不入库、不进关键库，判定依据点详情看。评分 6 维度逐项算（联系可达性：直达邮箱 19 / 采购邮箱 16.5 / 泛邮箱 11；决策人；产品匹配；渠道品牌；规模海关；市场完整），静态封顶 80，动态互动 20（回复/打开/点击解锁，机器预取不加分）。点分数看拆解。</div>
+        </details>
       </div>
       <div class="crm-qbar">
-        <span style="font-size:12px;color:#6b7280;font-weight:600">批量：已选 <b id="crm-selected-count">${crmState.selectedIds.size}</b> 家</span>
-        <button type="button" class="crm-qchip" id="bulk-library-btn">${isKey ? "批量移回抓取库" : "批量升为关键线索"}</button>
-        <button type="button" class="crm-qchip" id="bulk-clear-btn">取消选择</button>
-      </div>
-      <div class="crm-qbar">
-        <span style="font-size:12px;color:#6b7280;font-weight:600">快捷筛选：</span>
-        <button type="button" class="crm-qchip ${isMine ? "on" : ""}" id="q-mine">只看我的（${esc(crmState.currentUser.name)}）</button>
-        <button type="button" class="crm-qchip ${crmState.qualityFilter === "SA" ? "on" : ""}" id="q-grade-sa">★ S/A 级重点（${crmState.stats.qualitySACount || 0}）</button>
-        <button type="button" class="crm-qchip ${crmState.directEmailOnly ? "on" : ""}" id="q-direct">仅直达/采购邮箱</button>
-        <button type="button" class="crm-qchip ${crmState.hasContactOnly ? "on" : ""}" id="q-contact">仅含决策人</button>
-        <button type="button" class="crm-qchip ${crmState.privateLabelOnly ? "on" : ""}" id="q-pl" title="自有品牌=客户有自己的牌子找人代工；贴牌=客户拿产品贴自己的牌子卖。按渠道判定口径筛选，已排除同行制造商">自有品牌/贴牌（不含同行）</button>
-        <button type="button" class="crm-qchip ${crmState.excludeCompetitor ? "on" : ""}" id="q-exclude-competitor" title="隐藏渠道判定为同行制造商的线索（有工厂做代工贴牌，含国内代工同行）">排除同行${crmState.stats.competitorCount ? `（${crmState.stats.competitorCount}）` : ""}</button>
-        <button type="button" class="crm-qchip ${crmState.dueOnly ? "on" : ""}" id="q-due">今日待跟进（${crmState.stats.dueFollowCount || 0}）</button>
+        <span style="font-size:12px;color:#6b7280;font-weight:600">排序：</span>
+        <span class="crm-sort-seg">
+          <button type="button" class="${crmState.sortBy === "quality" ? "on" : ""}" data-sort-by="quality" title="综合评分高的排前面">按评分</button>
+          <button type="button" class="${crmState.sortBy === "newest" ? "on" : ""}" data-sort-by="newest" title="最近搜客查到/入库的排前面">最近查找</button>
+          <button type="button" class="${crmState.sortBy === "urgent" ? "on" : ""}" data-sort-by="urgent" title="到期跟进的排前面">跟进紧急</button>
+        </span>
+        <span style="font-size:12px;color:#6b7280;font-weight:600;margin-left:8px">快捷筛选：</span>
+        <button type="button" class="crm-qchip ${crmState.openedNoReplyOnly ? "on" : ""}" id="q-opened" title="打开过开发信但还没回复的客户，优先跟进。只统计后台「直接发送」的邮件；打开靠图片加载判断，屏蔽图片看不到、Apple 隐私预加载的疑似打开不计入">已打开未回复（${crmState.stats.openedNoReplyCount || 0}）</button>
         ${hasActiveChip ? `<button type="button" class="crm-btn" id="q-reset" style="padding:4px 9px;font-size:11px">清空筛选</button>` : ""}
+        <span id="crm-bulk-bar" style="margin-left:auto;font-size:12px;color:#6b7280;display:${crmState.selectedIds.size ? "inline" : "none"}">已选 <b id="crm-selected-count">${crmState.selectedIds.size}</b> 家
+          <button type="button" class="crm-qchip" id="bulk-library-btn">${isKey ? "批量移回抓取库" : "批量升为关键线索"}</button>
+          <button type="button" class="crm-qchip" id="bulk-clear-btn">取消选择</button></span>
       </div>
       <div class="crm-bar">
         <input id="crm-q" placeholder="搜索公司、联系人、职位、邮箱、品类..." value="${esc(crmState.q)}" />
@@ -580,14 +577,8 @@
           <option value="">全部渠道判定</option>
           ${Object.entries(VERDICT_LABEL).map(([k, v]) => `<option value="${k}" ${crmState.channelVerdictFilter === k ? "selected" : ""}>${v}</option>`).join("")}
         </select>
-        <select id="crm-sort-sel">
-          <option value="quality" ${crmState.sortBy === "quality" ? "selected" : ""}>按综合分排序</option>
-          <option value="urgent" ${crmState.sortBy === "urgent" ? "selected" : ""}>按跟进紧急度</option>
-          <option value="newest" ${crmState.sortBy === "newest" ? "selected" : ""}>按最新加入</option>
-        </select>
         <button type="button" class="crm-btn" id="crm-search-btn">筛选</button>
       </div>
-      <div style="font-size:12px;color:#6b7280;margin:-6px 0 10px">提示：评分已细化为 6 个维度逐项计算（联系可达性/决策人/产品匹配/渠道品牌/规模海关/市场完整），静态封顶 <b>80 分</b>，剩下 <b>20 分</b> 由真实回复/报价/成交解锁；点公司名或「详情」看分栏详情，点分数胶囊看得分拆解。未查字段给待核基线分，补全法人/负责人/上下游/海关后分数会继续拉开。</div>
       <div class="crm-table-wrap">
         <table>
           <thead>
@@ -615,36 +606,13 @@
       crmState.channelFilter = document.getElementById("crm-channel-sel").value;
       crmState.sizeFilter = document.getElementById("crm-size-sel").value;
       crmState.channelVerdictFilter = document.getElementById("crm-verdict-sel").value;
-      crmState.sortBy = document.getElementById("crm-sort-sel").value;
       loadLeads();
     };
-    document.getElementById("q-mine").addEventListener("click", () => {
-      crmState.ownerFilter = isMine ? "" : crmState.currentUser.name;
-      loadLeads();
+    container.querySelectorAll("[data-sort-by]").forEach((b) => {
+      b.addEventListener("click", () => { crmState.sortBy = b.dataset.sortBy; loadLeads(); });
     });
-    document.getElementById("q-grade-sa").addEventListener("click", () => {
-      crmState.qualityFilter = crmState.qualityFilter === "SA" ? "" : "SA";
-      loadLeads();
-    });
-    document.getElementById("q-direct").addEventListener("click", () => {
-      crmState.directEmailOnly = !crmState.directEmailOnly;
-      loadLeads();
-    });
-    document.getElementById("q-contact").addEventListener("click", () => {
-      crmState.hasContactOnly = !crmState.hasContactOnly;
-      loadLeads();
-    });
-    document.getElementById("q-pl").addEventListener("click", () => {
-      crmState.privateLabelOnly = !crmState.privateLabelOnly;
-      loadLeads();
-    });
-    document.getElementById("q-exclude-competitor").addEventListener("click", () => {
-      crmState.excludeCompetitor = !crmState.excludeCompetitor;
-      loadLeads();
-    });
-    document.getElementById("q-due").addEventListener("click", () => {
-      crmState.dueOnly = !crmState.dueOnly;
-      if (crmState.dueOnly) crmState.sortBy = "urgent";
+    document.getElementById("q-opened").addEventListener("click", () => {
+      crmState.openedNoReplyOnly = !crmState.openedNoReplyOnly;
       loadLeads();
     });
     const resetBtn = document.getElementById("q-reset");
@@ -662,7 +630,6 @@
     document.getElementById("crm-channel-sel").addEventListener("change", doFilter);
     document.getElementById("crm-size-sel").addEventListener("change", doFilter);
     document.getElementById("crm-verdict-sel").addEventListener("change", doFilter);
-    document.getElementById("crm-sort-sel").addEventListener("change", doFilter);
     document.getElementById("crm-q").addEventListener("keydown", (e) => { if (e.key === "Enter") doFilter(); });
 
     container.querySelectorAll("[data-score-id]").forEach((b) => {
@@ -677,6 +644,8 @@
         if (cb.checked) crmState.selectedIds.add(id); else crmState.selectedIds.delete(id);
         const el = document.getElementById("crm-selected-count");
         if (el) el.textContent = String(crmState.selectedIds.size);
+        const bar = document.getElementById("crm-bulk-bar");
+        if (bar) bar.style.display = crmState.selectedIds.size ? "inline" : "none";
       });
     });
     const selectAll = document.getElementById("crm-select-all");
@@ -895,6 +864,15 @@
             row("电话 / WhatsApp", esc([lead.phone ? "Tel: " + lead.phone : "", lead.whatsapp ? "WA: " + lead.whatsapp : ""].filter(has).join(" · ")), "暂无"),
             row("负责人", esc(lead.owner), "暂无"),
             row("开发信", esc(`已发 ${lead.email_count || 0} 封` + (lead.last_emailed_at ? " · 最近 " + String(lead.last_emailed_at).slice(0, 16) : ""))),
+            row("邮件打开/点击", esc(lead.email_tracking && lead.email_tracking.tracked_sent > 0
+              ? (lead.email_tracking.open_count > 0
+                  ? `已打开 ${lead.email_tracking.open_count} 次（首次 ${String(lead.email_tracking.first_open_at || "").slice(0, 16)}，最近 ${String(lead.email_tracking.last_open_at || "").slice(0, 16)}）` +
+                    (lead.email_tracking.click_count > 0 ? ` · 已点击链接 ${lead.email_tracking.click_count} 次（最近 ${String(lead.email_tracking.last_click_at || "").slice(0, 16)}）` : " · 未点链接") +
+                    (lead.email_tracking.machine_open_count > 0 ? ` · 另有疑似自动打开 ${lead.email_tracking.machine_open_count} 次（不计入）` : "")
+                  : `直发 ${lead.email_tracking.tracked_sent} 封，暂未检测到真人打开` +
+                    (lead.email_tracking.machine_open_count > 0 ? `（有疑似自动打开 ${lead.email_tracking.machine_open_count} 次，可能是安全扫描/隐私预加载）` : ""))
+              : "暂无可追踪的直发邮件（Gmail 手动发的追踪不到）")),
+            row("打开追踪说明", esc("只对后台「直接发送」的邮件生效。打开靠图片加载判断：对方屏蔽图片则看不到，Apple 邮件隐私可能预加载造成疑似打开（已单独标注）。「已打开」是参考信号不是铁证，没显示打开也不等于没看。")),
             row("下次跟进", esc(lead.next_follow_at), "未排期"),
             row("下一步动作", esc(lead.next_action), "暂无"),
             row("预计金额", esc(amount), "暂无"),
@@ -1774,7 +1752,16 @@
     const logsHtml = logs.length
       ? `<div style="margin-top:14px;border-top:1px solid #f3f4f6;padding-top:10px">
           <div style="font-size:12px;font-weight:600;color:#6b7280;margin-bottom:6px">历史发信记录（${logs.length}）</div>
-          ${logs.map((l) => `<div style="font-size:12px;color:#4b5563;margin-bottom:4px">[${esc(l.created_at)}] (${esc((l.language || "").toUpperCase())}) ${esc(l.status)} · ${esc(l.subject)}</div>`).join("")}
+          ${logs.map((l) => {
+            const trackText = !l.tracked ? "手动发送 · 无追踪"
+              : l.click_count > 0 ? `已点击链接 ${l.click_count} 次（最近 ${esc(String(l.last_click_at || "").slice(0, 16))}）`
+              : l.open_count > 0 ? `已打开 ${l.open_count} 次（首次 ${esc(String(l.first_open_at || "").slice(0, 16))}）`
+              : l.machine_open_count > 0 ? `疑似自动打开 ${l.machine_open_count} 次（安全扫描/隐私预加载，不算真人打开）`
+              : "未检测到打开";
+            const trackCls = l.click_count > 0 ? "#15803d" : l.open_count > 0 ? "#1d4ed8" : "#9ca3af";
+            return `<div style="font-size:12px;color:#4b5563;margin-bottom:4px">[${esc(l.created_at)}] (${esc((l.language || "").toUpperCase())}) ${esc(l.status)} · ${esc(l.subject)} · <span style="color:${trackCls};font-weight:600">${trackText}</span></div>`;
+          }).join("")}
+          <div style="font-size:11px;color:#9ca3af;margin-top:6px;line-height:1.6">打开/点击追踪只对后台「直接发送」的邮件生效，Gmail 手动发的追踪不到。打开靠图片加载判断：对方屏蔽图片看不到，Apple 邮件隐私可能预加载造成疑似打开（已单独标注、不加分）。「已打开」是参考信号，没显示打开不等于没看。</div>
         </div>`
       : "";
 
@@ -1794,7 +1781,7 @@
             <select class="crm-in" id="out-from" style="width:auto">
               ${(senderAccounts && senderAccounts.length ? senderAccounts : [{ sender_email: fromEmail, configured: false }]).map((a) => `<option value="${esc(a.sender_email)}" ${a.sender_email === ((senderAccounts || []).find((x) => x.configured && x.sender_email === "info@wildgeeseworkwear.com") ? "info@wildgeeseworkwear.com" : ((senderAccounts || []).find((x) => x.configured) || {}).sender_email || fromEmail) ? "selected" : ""}>${esc(a.sender_email)}${a.configured ? "" : "（未在后台配置密码）"}</option>`).join("")}
             </select>
-            <span style="font-size:12px;color:#6b7280">选已配置的即可点「直接发送」，不用打开 Gmail</span>
+            <span style="font-size:12px;color:#6b7280">选已配置的即可点「直接发送」，不用打开 Gmail；直发的邮件带打开/点击追踪</span>
           </div>
           <div class="crm-lang-bar" style="margin-bottom:6px">
             <span style="font-size:12px;color:#6b7280;align-self:center">场景切入：</span>

@@ -3,6 +3,7 @@ import { inferLanguageFromCountry } from "./leads.js";
 import { getUserMailSettings } from "./crm-settings.js";
 import { ensureColumns } from "../_schema.js";
 import { sendViaSmtp, listSenderAccounts, normalizeEmail } from "../_smtp.js";
+import { ensureTrackingSchema, newTrackToken, buildTrackedHtml } from "../_email_tracking.js";
 
 function buildSignature(settings) {
   const name = (settings && settings.sender_name) || "WILD GEESE Workwear";
@@ -541,12 +542,15 @@ export async function onRequestGet(context) {
   const userSettings = await getUserMailSettings(env, userId);
   const fromEmail = userSettings.sender_email || (env && env.OUTREACH_FROM_EMAIL) || "info@wildgeeseworkwear.com";
 
-  await ensureColumns(env, [["crm_email_logs","stage","TEXT DEFAULT ''"]]);
+  await ensureTrackingSchema(env);
   try {
     let logs = [];
     if (leadId && Number.isInteger(leadId)) {
       const res = await env.DB.prepare(
-        `SELECT id, lead_id, to_email, from_email, language, subject, body, status, operator, created_at, stage
+        `SELECT id, lead_id, to_email, from_email, language, subject, body, status, operator, created_at, stage,
+                CASE WHEN COALESCE(track_token,'') <> '' THEN 1 ELSE 0 END AS tracked,
+                COALESCE(open_count,0) AS open_count, COALESCE(machine_open_count,0) AS machine_open_count,
+                first_open_at, last_open_at, COALESCE(click_count,0) AS click_count, first_click_at, last_click_at
          FROM crm_email_logs WHERE lead_id = ? ORDER BY id DESC LIMIT 30`
       ).bind(leadId).all();
       logs = res.results || [];
@@ -645,26 +649,36 @@ export async function onRequestPost(context) {
     const acct = accounts.find((a) => a.sender_email === fromAddr);
     const fromName = (acct && acct.sender_name) ||
       (fromAddr === normalizeEmail(userSettings.sender_email) ? userSettings.sender_name : "WILD GEESE");
+    const operator = (context.data && context.data.user && context.data.user.name) || "蒋子文";
+    // 打开/点击追踪：先记台账拿 token 再发（对方秒开也不会丢记录），发送失败删台账不改状态。
+    // 只对后台直发生效；Gmail 手动发的没有像素，追踪不到。
+    await ensureTrackingSchema(env);
+    const trackToken = newTrackToken();
+    const ins = await env.DB.prepare(
+      `INSERT INTO crm_email_logs (lead_id, to_email, from_email, language, subject, body, status, operator, stage, track_token)
+       VALUES (?, ?, ?, ?, ?, ?, 'sending', ?, ?, ?)`
+    ).bind(leadId, toEmail, fromAddr, lang, subject, emailBody, operator, stage, trackToken).run();
+    const logId = ins && ins.meta && ins.meta.last_row_id;
+    const origin = new URL(request.url).origin;
+    const html = buildTrackedHtml(emailBody, { origin, token: trackToken });
     try {
-      await sendViaSmtp(env, { fromEmail: fromAddr, fromName, to: toEmail, subject, body: emailBody });
+      await sendViaSmtp(env, { fromEmail: fromAddr, fromName, to: toEmail, subject, body: emailBody, html });
     } catch (e) {
+      if (logId) { try { await env.DB.prepare(`DELETE FROM crm_email_logs WHERE id = ?`).bind(logId).run(); } catch {} }
       return jsonResponse({ ok: false, error: "send_failed", message: String(e && e.message || e) }, 502);
     }
-    const operator = (context.data && context.data.user && context.data.user.name) || "蒋子文";
+    if (logId) {
+      await env.DB.prepare(`UPDATE crm_email_logs SET status = 'sent' WHERE id = ?`).bind(logId).run();
+    }
     const prevCount = Number(lead.email_count || 0);
     const followDays = prevCount === 0 ? 3 : prevCount === 1 ? 7 : 14;
     const nextFollow = new Date(Date.now() + followDays * 86400 * 1000).toISOString().slice(0, 10);
-    await ensureColumns(env, [["crm_email_logs","stage","TEXT DEFAULT ''"]]);
-    await env.DB.prepare(
-      `INSERT INTO crm_email_logs (lead_id, to_email, from_email, language, subject, body, status, operator, stage)
-       VALUES (?, ?, ?, ?, ?, ?, 'sent', ?, ?)`
-    ).bind(leadId, toEmail, fromAddr, lang, subject, emailBody, operator, stage).run();
     await env.DB.prepare(
       `UPDATE crm_leads SET status = CASE WHEN status = 'new' THEN 'emailed' ELSE status END,
        language = ?, email_count = email_count + 1, last_emailed_at = datetime('now'),
        next_follow_at = ?, updated_at = datetime('now') WHERE id = ?`
     ).bind(lang, nextFollow, leadId).run();
-    return jsonResponse({ ok: true, mode: "direct_sent", from: fromAddr, to: toEmail, nextFollow, followDays });
+    return jsonResponse({ ok: true, mode: "direct_sent", from: fromAddr, to: toEmail, nextFollow, followDays, tracked: true });
   }
 
   return jsonResponse({ ok: false, error: "unknown_action" }, 400);
