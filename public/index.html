@@ -828,6 +828,10 @@
           </div>
         </div>
 
+        <div class="panel" style="margin-bottom:18px"><div class="panel-b" id="home-pipeline" style="padding-top:12px;padding-bottom:12px">
+          <span class="muted">高意向管道金额加载中…</span>
+        </div></div>
+
         <div class="grid2">
           <div class="panel">
             <div class="panel-h">
@@ -1426,6 +1430,7 @@
             <h1>订阅</h1>
           </div>
           <div class="head-acts">
+            <select id="sub-status-sel" aria-label="按状态筛选"><option value="">全部状态</option><option value="active">有效</option><option value="unsubscribed">已退订</option></select>
             <input type="search" id="sub-q" placeholder="搜索邮箱或来源页面..." aria-label="搜索订阅邮箱">
             <button type="button" class="btn" id="sub-search-btn">搜索</button>
             <a class="btn" id="sub-csv-btn" href="/api/admin/subscribers?format=csv">
@@ -1766,8 +1771,9 @@
           const snippet = String(latest.message || '').replace(/\s+/g, ' ').slice(0, 36);
           document.getElementById('home-todo-title').textContent =
             `${latest.name || '新客户'}（${country}）：${snippet}${latest.message && latest.message.length > 36 ? '...' : ''}`;
+          const oldest = pending[pending.length - 1];
           document.getElementById('home-todo-meta').textContent =
-            `${fmtRelative(latest.created_at)}从「${pageLabel}」页面提交 · 还没回复`;
+            `${fmtRelative(latest.created_at)}从「${pageLabel}」页面提交 · 还没回复 · 待回复共 ${pending.length} 条，最久的一条（${oldest.name || '客户'}）已等 ${fmtRelative(oldest.created_at).replace('前','')}`;
           document.getElementById('home-todo-btn').onclick = () => goPage('inq', { selectId: latest.id });
           todoEl.style.display = 'flex';
         } else {
@@ -2059,6 +2065,12 @@
                 <dt>来自</dt><dd>${esc(source)}</dd>
                 <dt>提交页面</dt><dd>${esc(friendlyPageName(cleanPage))} <span class="muted">(${esc(cleanPage)})</span></dd>
                 <dt>提交时间</dt><dd>${esc(fmtDateFull(selected.created_at))}</dd>
+                <dt>负责人</dt><dd><select id="inq-owner-sel" data-id="${selected.id}">
+                  <option value="" ${!selected.owner ? 'selected' : ''}>未分配</option>
+                  ${['蒋子文','陈波含'].map(n => `<option value="${n}" ${selected.owner === n ? 'selected' : ''}>${n}</option>`).join('')}
+                </select></dd>
+                <dt>首次回复</dt><dd>${selected.first_replied_at ? esc(fmtDateFull(selected.first_replied_at)) : '尚未回复'}</dd>
+                <dt>线索库</dt><dd>${selected.lead_id ? '已转入线索库' : `<button type="button" class="btn sm" id="inq-convert-btn" data-id="${selected.id}">转入线索库</button>`}</dd>
               </dl>
 
               <div class="lbl">处理状态</div>
@@ -2114,6 +2126,29 @@
               alert('状态更新失败：' + e.message);
             }
           });
+        });
+
+        const ownerSel = document.getElementById('inq-owner-sel');
+        if (ownerSel) ownerSel.addEventListener('change', async () => {
+          try {
+            await apiFetch('/api/admin/inquiries', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: Number(ownerSel.dataset.id), owner: ownerSel.value }) });
+            const t = state.inquiriesAll.find(x => x.id === Number(ownerSel.dataset.id));
+            if (t) t.owner = ownerSel.value;
+          } catch (e) { alert('负责人保存失败：' + e.message); }
+        });
+        const convBtn = document.getElementById('inq-convert-btn');
+        if (convBtn) convBtn.addEventListener('click', async () => {
+          convBtn.disabled = true;
+          try {
+            const out = await apiFetch('/api/admin/inquiries', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: Number(convBtn.dataset.id), action: 'convert' }) });
+            if (!out.ok) throw new Error(out.error || '转入失败');
+            const t = state.inquiriesAll.find(x => x.id === Number(convBtn.dataset.id));
+            if (t) t.lead_id = out.leadId;
+            alert(out.existed ? '该客户已在线索库中，已关联' : '已转入线索库');
+            renderInquiriesPage();
+          } catch (e) { alert('转入失败：' + e.message); convBtn.disabled = false; }
         });
 
         document.getElementById('inq-save-note-btn').addEventListener('click', async function () {
@@ -3255,6 +3290,8 @@
         const q = document.getElementById('sub-q').value.trim();
         const params = new URLSearchParams();
         if (q) params.set('q', q);
+        const subStatus = document.getElementById('sub-status-sel').value;
+        if (subStatus) params.set('status', subStatus);
         const csvParams = new URLSearchParams(params);
         csvParams.set('format', 'csv');
         document.getElementById('sub-csv-btn').href = '/api/admin/subscribers?' + csvParams.toString();
@@ -3274,27 +3311,63 @@
             return;
           }
           listEl.innerHTML = `<div class="table-wrap"><table class="tbl">
-            <thead><tr><th>邮箱</th><th>语言</th><th>来源页面</th><th>状态</th><th>订阅时间</th></tr></thead>
+            <thead><tr><th>邮箱</th><th>语言</th><th>来源页面</th><th>状态</th><th>订阅时间</th><th>操作</th></tr></thead>
             <tbody>${items.map(item => `<tr>
               <td><a href="mailto:${esc(item.email)}" style="color:var(--brand);text-decoration:none;font-weight:600">${esc(item.email)}</a></td>
               <td>${esc(LANG_NAME[item.lang] || item.lang || '英文')}</td>
               <td>${esc(friendlyPageName(item.page || '/'))}</td>
               <td><span class="pill done">${esc(item.status === 'active' || !item.status ? '有效' : item.status)}</span></td>
               <td class="muted">${esc(fmtDateFull(item.created_at))}</td>
+              <td>${item.lead_id ? '<span class="pill done">已转线索</span>' : `<button type="button" class="btn sm" data-sub-convert="${item.id}">转线索</button>`}
+              ${item.status !== 'unsubscribed' ? `<button type="button" class="btn sm" data-sub-unsub="${item.id}">退订</button>` : ''}</td>
             </tr>`).join('')}</tbody>
-          </table></div>`;
+          </table></div>
+          ${d.pagination && d.pagination.truncated ? `<p class="muted">已显示前 ${items.length} 条 / 共 ${d.pagination.totalFiltered} 条，请用搜索缩小范围。</p>` : ''}`;
+          listEl.querySelectorAll('[data-sub-convert]').forEach(b => b.addEventListener('click', async () => {
+            b.disabled = true;
+            try {
+              const out = await apiFetch('/api/admin/subscribers', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: Number(b.dataset.subConvert), action: 'convert' }) });
+              if (!out.ok) throw new Error(out.error || '转入失败');
+              alert(out.existed ? '该邮箱已在线索库中，已关联' : '已转入线索库');
+              loadSubscribers();
+            } catch (e) { alert('转入失败：' + e.message); b.disabled = false; }
+          }));
+          listEl.querySelectorAll('[data-sub-unsub]').forEach(b => b.addEventListener('click', async () => {
+            if (!confirm('确认将该邮箱标为已退订？')) return;
+            try {
+              await apiFetch('/api/admin/subscribers', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: Number(b.dataset.subUnsub), status: 'unsubscribed' }) });
+              loadSubscribers();
+            } catch (e) { alert('操作失败：' + e.message); }
+          }));
         } catch (err) {
           listEl.innerHTML = `<div class="empty">加载失败：${esc(err.message)}</div>`;
         }
       }
 
       document.getElementById('sub-search-btn').addEventListener('click', loadSubscribers);
+      document.getElementById('sub-status-sel').addEventListener('change', loadSubscribers);
       document.getElementById('sub-q').addEventListener('keydown', e => { if (e.key === 'Enter') loadSubscribers(); });
+
+      async function loadPipeline() {
+        try {
+          const d = await apiFetch('/api/admin/leads?limit=1');
+          const el = document.getElementById('home-pipeline');
+          if (!el || !d.ok) return;
+          const pipe = d.pipeline || [];
+          const total = pipe.reduce((a, x) => a + Number(x.n || 0), 0);
+          el.innerHTML = total
+            ? `<b>高意向管道</b>：${total} 家 · ${pipe.map(x => `${esc(x.currency)} ${Number(x.amount || 0).toLocaleString()}`).join(' + ')} <span class="muted">（预计金额合计，在线索编辑里填写）</span>`
+            : `<b>高意向管道</b>：暂无高意向线索 <span class="muted">（线索标为高意向并填预计金额后，这里显示金额合计）</span>`;
+        } catch {}
+      }
 
       /* ================= 启动加载与每 5 分钟自动刷新 ================= */
       updateHomeGreetingHeader();
       loadAnalytics();
       loadInquiries();
+      loadPipeline();
       loadPosts();
 
       setInterval(() => {
