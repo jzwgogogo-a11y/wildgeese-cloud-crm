@@ -42,10 +42,10 @@
   };
 
   const MARKET_PRESETS = ["Germany", "欧盟德语区 (DE/AT/CH)", "USA & Canada", "中东海湾 (UAE/Qatar/Saudi)", "东南亚 (PH/SG/MY)"];
-  const PRODUCT_KEYWORD_PRESETS = ["hi-vis workwear", "waterproof rainwear", "flame retardant clothing", "antistatic workwear", "chemical protective clothing", "PPE workwear"];
+  const PRODUCT_KEYWORD_PRESETS = ["hi-vis vest", "hi-vis jacket", "hi-vis hoodie", "hi-vis polo shirt", "hi-vis t-shirt", "hi-vis trousers", "hi-vis rainwear", "FR workwear", "hi-vis winter jacket", "women's hi-vis workwear", "recycled hi-vis workwear", "reflective workwear"];
   const INDUSTRY_PRESETS = ["劳保用品", "工业制造", "建筑施工", "物流仓储", "能源化工", "市政环卫"];
   const CUSTOMER_TYPE_OPTIONS = ["劳保分销商", "品牌商", "终端采购"];
-  const DEFAULT_PRODUCT_KEYWORDS = "hi-vis workwear, waterproof rainwear, flame retardant clothing";
+  const DEFAULT_PRODUCT_KEYWORDS = "hi-vis vest, hi-vis jacket, hi-vis hoodie, hi-vis rainwear, FR workwear";
   const DEFAULT_INDUSTRY = "劳保用品";
 
   const crmState = {
@@ -764,7 +764,7 @@
         <div class="crm-cfg-row" style="margin-top:10px">
           <div class="crm-cfg-group" style="flex:1;min-width:260px">
             <span class="crm-cfg-label">4. 产品关键词（多个词用逗号分隔）</span>
-            <input class="crm-in" id="muse-keywords-in" value="${esc(productKeywords)}" placeholder="例如：hi-vis workwear, waterproof rainwear" />
+            <input class="crm-in" id="muse-keywords-in" value="${esc(productKeywords)}" placeholder="例如：hi-vis vest, hi-vis jacket" />
             <div style="display:flex;gap:4px;flex-wrap:wrap">
               ${PRODUCT_KEYWORD_PRESETS.map((k) => `<button type="button" class="crm-qchip ${keywordList.includes(k.toLowerCase()) ? "on" : ""}" style="padding:2px 8px;font-size:11px" data-keyword-preset="${esc(k)}">${esc(k)}</button>`).join("")}
             </div>

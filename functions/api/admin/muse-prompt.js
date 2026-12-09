@@ -12,7 +12,7 @@ import { getUserMailSettings} from "./crm-settings.js";
 const LINKEDIN_ENABLED = false;
 
 const CUSTOMER_TYPE_OPTIONS = ["劳保分销商", "品牌商", "终端采购"];
-const DEFAULT_PRODUCT_KEYWORDS = "hi-vis workwear, waterproof rainwear, flame retardant clothing";
+const DEFAULT_PRODUCT_KEYWORDS = "hi-vis vest, hi-vis jacket, hi-vis hoodie, hi-vis rainwear, FR workwear";
 const DEFAULT_INDUSTRY = "劳保用品";
 
 function cleanText(value, maxLen, fallback) {
