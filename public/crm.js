@@ -924,24 +924,6 @@
       || senders.find((x) => x.user_id === crmState.currentUser.id)
       || senders[0] || null;
 
-    const runsHtml = crmState.recentRuns.length
-      ? crmState.recentRuns.map((r) => {
-          const chTags = Object.entries(r.channels || {})
-            .map(([k, v]) => `<span class="crm-tag">${esc(CHANNEL_LABEL[k] || k)} ${v}</span>`)
-            .join("");
-          return `<div style="padding:10px 0;border-bottom:1px solid #f1f5f9">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-              <div style="font-size:13px;font-weight:600;color:#111827">${esc(r.target_market || "多市场")} · 目标 ${r.target_count} 家 (≥${r.min_score}分)</div>
-              <span style="font-size:11px;color:#6b7280">${esc((r.created_at || "").slice(0, 16))} · ${esc(r.operator)}</span>
-            </div>
-            <div style="font-size:12px;color:#475569;margin-top:4px">
-              净入库 <b style="color:#15803d">${r.inserted}</b> 家 · 均分 <b style="color:#b45309">${r.avg_score}</b> 分 · 去重跳过 ${r.skipped} · 低分过滤 ${r.filtered_low_score}
-            </div>
-            ${chTags ? `<div style="margin-top:3px">${chTags}</div>` : ""}
-          </div>`;
-        }).join("")
-      : `<div style="padding:20px 0;text-align:center;color:#9ca3af;font-size:12px">暂无 Muse 自动推送战报。复制上方融合指令交给 Muse 执行后，入库结果会自动汇总在这里。</div>`;
-
     const chEntries = Object.entries(crmState.channelStats || {}).sort((a, b) => b[1] - a[1]);
     const chTotal = chEntries.reduce((acc, [, v]) => acc + v, 0) || 1;
     const effHtml = (crmState.channelEffectiveness || []).length ? `<table style="margin-bottom:12px"><thead><tr><th>途径</th><th>入库</th><th>已发信</th><th>已回复</th><th>回复率</th><th>高意向</th><th>成交</th></tr></thead><tbody>${crmState.channelEffectiveness.map((m) => `<tr><td>${esc(CHANNEL_LABEL[m.channel] || m.channel)}</td><td>${m.total}</td><td>${m.emailed}</td><td>${m.replied}</td><td><b>${m.replyRate}%</b></td><td>${m.qualified} (${m.qualifiedRate}%)</td><td>${m.won} (${m.wonRate}%)</td></tr>`).join("")}</tbody></table><div style="font-size:11px;color:#6b7280;margin-bottom:10px">历史转化供下次搜客配比参考：回复率高的途径可加大占比。</div>` : "";
@@ -1091,17 +1073,10 @@
 
       </div>
 
-      <div class="crm-grid-2">
-        <div class="crm-card">
-          <h3>最近 Muse 自动入库战报</h3>
-          <p class="sub">每次 Muse 推送线索后自动记录达标率、均分与过滤情况。</p>
-          ${runsHtml}
-        </div>
-        <div class="crm-card">
-          <h3>当前两库 · 获客途径分布</h3>
-          <p class="sub">复盘不同途径的线索贡献占比，持续优化搜客方向。</p>
-          ${chBarsHtml}
-        </div>
+      <div class="crm-card">
+        <h3>当前两库 · 获客途径分布</h3>
+        <p class="sub">复盘不同途径的线索贡献占比，持续优化搜客方向。</p>
+        ${chBarsHtml}
       </div>
     `;
 
