@@ -519,7 +519,7 @@
     container.innerHTML = `
       <div style="background:${isKey ? "#fff7ed" : "#f8fafc"};border:1px solid ${isKey ? "#fdba74" : "#e2e8f0"};border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12px;color:#374151;line-height:1.7">
         ${isKey
-          ? "<b>关键线索库</b>：重点客户，信息要补全——法人/董事总经理、关键负责人（采购/决策）姓名职位与直联、上游供应商、下游客户/渠道、海关记录明细。列表「信息完整度」会标出还缺什么，点「编辑」补录。"
+          ? "<b>关键线索库</b>：重点客户，信息要补全——法人/董事总经理、关键负责人（采购/决策）姓名职位与直联、上游供应商、下游客户/渠道、海关记录明细。列表「信息完整度」会标出还缺什么；点公司名或「详情」打开分栏详情（公司概况/关键负责人/海关记录/上下游/联系与跟进/评分拆解），点「编辑」补录。"
           : "<b>抓取库</b>：自动化搜客抓取进来的总库，先在这里筛选。点「升为关键线索」进入关键线索库重点补全信息。"}
         <br>自动升级规则（不黑箱）：客户<b>已回复 / 高意向 / 已成交</b>自动进关键线索库；静态价值分 <b>≥75 分</b>（静态满分 80）自动流入关键线索库；其余先进抓取库。手动升/移回随时可改（≥75 分移回后刷新列表会按规则再次自动升入）。
       </div>
@@ -573,7 +573,7 @@
         </select>
         <button type="button" class="crm-btn" id="crm-search-btn">筛选</button>
       </div>
-      <div style="font-size:12px;color:#6b7280;margin:-6px 0 10px">提示：冷线索静态评分封顶 <b>80 分</b>（含规模与海关进口活跃度），剩下 <b>20 分</b> 由真实回复/报价/成交解锁；点击任意分数胶囊可查看得分拆解。规模分档：大=员工250+/营收€5000万+/海关高频，中=50–250人，小=&lt;50人。</div>
+      <div style="font-size:12px;color:#6b7280;margin:-6px 0 10px">提示：评分已细化为 6 个维度逐项计算（联系可达性/决策人/产品匹配/渠道品牌/规模海关/市场完整），静态封顶 <b>80 分</b>，剩下 <b>20 分</b> 由真实回复/报价/成交解锁；点公司名或「详情」看分栏详情，点分数胶囊看得分拆解。未查字段给待核基线分，补全法人/负责人/上下游/海关后分数会继续拉开。</div>
       <div class="crm-table-wrap">
         <table>
           <thead>
@@ -809,8 +809,8 @@
         <div style="font-size:13px;font-weight:700;color:#111827;background:#f1f5f9;border-radius:8px;padding:6px 10px;margin-bottom:4px">${title}</div>
         ${rows}
       </div>`;
-    const breakdown = (Array.isArray(lead.score_breakdown) ? lead.score_breakdown : [])
-      .map((b) => `${esc(b.dim)} ${b.pts}/${b.max}`).join(" · ");
+    const breakdownRows = (Array.isArray(lead.score_breakdown) ? lead.score_breakdown : [])
+      .map((b) => row(`${esc(b.dim)}（${b.pts}/${b.max}）`, esc(b.detail), "暂无")).join("");
     const customsCount = Number(lead.customs_import_count_12m);
     const customsCountText = lead.customs_status === "found" ? `近12个月进口 ${customsCount} 次`
       : lead.customs_status === "none" ? "已查无记录（0 次）"
@@ -841,7 +841,6 @@
             row("客户规模", esc([SIZE_LABEL[lead.company_size] || "", lead.employee_range ? "员工 " + lead.employee_range : ""].filter(has).join(" · ")), "规模未知"),
             row("规模判断依据", esc(lead.size_basis), "未查"),
             row("官网", has(lead.website) ? link(lead.website) : "", "暂无"),
-            row("评分分项", esc(breakdown), "暂无"),
             row("获客途径", esc(CHANNEL_LABEL[lead.muse_channel] || SOURCE_LABEL[lead.source] || lead.source), "暂无"),
             row("入库时间", esc(String(lead.created_at || "").slice(0, 16)), "暂无")
           ].join(""))}
@@ -880,6 +879,7 @@
             row("搁置/丢单原因", esc(lead.lost_reason), "无"),
             row("备注", esc(lead.notes), "暂无")
           ].join(""))}
+          ${section("⑥ 评分拆解（静态 " + (lead.static_score || 0) + "/80 + 互动 " + (lead.engage_score || 0) + "/20）", breakdownRows || row("评分", "", "暂无"))}
           <div style="font-size:12px;color:#6b7280;line-height:1.6">标「未查」的是还没核查、「暂无」的是查过或本就为空，点「编辑补录」可以补。静态分 ≥75 或已回复/高意向/已成交会自动进关键线索库。</div>
         </div>
       </div>
