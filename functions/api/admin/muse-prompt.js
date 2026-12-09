@@ -203,15 +203,19 @@ return jsonResponse({ ok: false, error: "invalid_json"}, 400);
 }
 body = body && typeof body === "object"? body: {};
 
-// 发件邮箱默认用公司统一邮箱 info@wildgeeseworkwear.com（前端传 senderUserId="info"
-// 或不传时都走 info@）；传具体账号 id 时改用该账号在「发信邮箱与签名」页保存的邮箱，
-// 原有账号邮箱保留为可选项。传了不存在的账号时回落到 info@ 默认。
-const requestedSenderId = String(body.senderUserId || "");
-const senderUser = CRM_USERS.find((u) => u.id === requestedSenderId) || null;
+// 发件邮箱只用公司邮箱：默认 info@wildgeeseworkwear.com，前端传
+// senderUserId=sales@mail.wildgeeseworkwear.com 时用 sales@mail；
+// 传旧的个人账号 id 或不传都回落到 info@ 默认（个人发信配置已去掉）。
+const requestedSenderId = String(body.senderUserId || "").trim().toLowerCase();
+const COMPANY_SENDER_EMAILS = ["info@wildgeeseworkwear.com", "sales@mail.wildgeeseworkwear.com"];
+const senderEmailChoice = COMPANY_SENDER_EMAILS.includes(requestedSenderId)
+? requestedSenderId
+: INFO_SENDER.sender_email;
 const currentSettings = await getUserMailSettings(env, currentUser.id);
-const senderSettings = senderUser
-? await getUserMailSettings(env, senderUser.id)
-: { sender_email: INFO_SENDER.sender_email, sender_name: currentSettings.sender_name || INFO_SENDER.sender_name };
+const senderSettings = {
+sender_email: senderEmailChoice,
+sender_name: currentSettings.sender_name || INFO_SENDER.sender_name
+};
 
 const customerTypes = (Array.isArray(body.customerTypes)
 ? body.customerTypes.filter((t) => CUSTOMER_TYPE_OPTIONS.includes(t))
@@ -238,7 +242,7 @@ minScore: cfg.minScore,
 productKeywords: cfg.productKeywords,
 industry: cfg.industry,
 customerTypes: cfg.customerTypes,
-senderUserId: senderUser ? senderUser.id : INFO_SENDER.user_id,
+senderUserId: senderEmailChoice,
 senderName: cfg.senderName,
 senderEmail: cfg.senderEmail,
 linkedinEnabled: LINKEDIN_ENABLED

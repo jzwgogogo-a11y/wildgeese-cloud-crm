@@ -540,7 +540,7 @@ export async function onRequestGet(context) {
   const leadId = Number(url.searchParams.get("leadId"));
   const userId = (context.data && context.data.user && context.data.user.id) || "jiangziwen";
   const userSettings = await getUserMailSettings(env, userId);
-  const fromEmail = userSettings.sender_email || (env && env.OUTREACH_FROM_EMAIL) || "info@wildgeeseworkwear.com";
+  const fromEmail = (env && env.OUTREACH_FROM_EMAIL) || "info@wildgeeseworkwear.com";
 
   await ensureTrackingSchema(env);
   try {
@@ -599,7 +599,7 @@ export async function onRequestPost(context) {
       const values = placeholderValues(lead, lang, userSettings);
       draft = { ...draft, subject: tpl.subject ? fillTemplate(tpl.subject, values) : draft.subject, body: tpl.body ? fillTemplate(tpl.body, values) : draft.body, customTemplate: true };
     }
-    return jsonResponse({ ok: true, draft, to: lead.email || "", fromEmail: userSettings.sender_email });
+    return jsonResponse({ ok: true, draft, to: lead.email || "", fromEmail: "info@wildgeeseworkwear.com" });
   }
 
   if (action === "log_manual") {
@@ -613,7 +613,7 @@ export async function onRequestPost(context) {
       return jsonResponse({ ok: false, error: "subject_and_body_required" }, 400);
     }
 
-    const fromAddr = userSettings.sender_email || (env && env.OUTREACH_FROM_EMAIL) || "info@wildgeeseworkwear.com";
+    const fromAddr = (env && env.OUTREACH_FROM_EMAIL) || "info@wildgeeseworkwear.com";
     const operator = (context.data && context.data.user && context.data.user.name) || "蒋子文";
     const prevCount = Number(lead.email_count || 0);
     const followDays = prevCount === 0 ? 3 : prevCount === 1 ? 7 : 14;
@@ -638,7 +638,7 @@ export async function onRequestPost(context) {
     const toEmail = String(body.to || lead.email || "").trim().toLowerCase();
     const subject = String(body.subject || "").trim().slice(0, 200);
     const emailBody = String(body.body || "").trim().slice(0, 8000);
-    const fromAddr = normalizeEmail(body.fromEmail || userSettings.sender_email || "info@wildgeeseworkwear.com");
+    const fromAddr = normalizeEmail(body.fromEmail || "info@wildgeeseworkwear.com");
     if (!toEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) {
       return jsonResponse({ ok: false, error: "invalid_to_email", message: "收件邮箱格式不正确" }, 400);
     }
@@ -647,8 +647,7 @@ export async function onRequestPost(context) {
     }
     const accounts = await listSenderAccounts(env).catch(() => []);
     const acct = accounts.find((a) => a.sender_email === fromAddr);
-    const fromName = (acct && acct.sender_name) ||
-      (fromAddr === normalizeEmail(userSettings.sender_email) ? userSettings.sender_name : "WILD GEESE");
+    const fromName = (acct && acct.sender_name) || userSettings.sender_name || "WILD GEESE";
     const operator = (context.data && context.data.user && context.data.user.name) || "蒋子文";
     // 打开/点击追踪：先记台账拿 token 再发（对方秒开也不会丢记录），发送失败删台账不改状态。
     // 只对后台直发生效；Gmail 手动发的没有像素，追踪不到。

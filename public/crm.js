@@ -901,7 +901,7 @@
     const industry = getMuseIndustry();
     const customerTypes = getMuseCustomerTypes();
     const userName = crmState.currentUser.name || "蒋子文";
-    // 发件邮箱选项来自后端已配置的账号发信设置（与「发信邮箱与签名」页同一数据源）
+    // 发件邮箱选项只用公司发件邮箱（info@ 默认 / sales@mail），不再有个人发件配置
     if (crmState.museSenders === null && !crmState.museSendersLoading) {
       crmState.museSendersLoading = true;
       apiJson("/api/admin/crm-settings")
@@ -913,8 +913,7 @@
         });
     }
     const senders = Array.isArray(crmState.museSenders) ? crmState.museSenders : [];
-    // 默认发件邮箱为公司统一邮箱 info@wildgeeseworkwear.com；
-    // 用户手动点选后以所选为准，各账号保存的邮箱仍可切换。
+    // 默认发件邮箱为公司统一邮箱 info@wildgeeseworkwear.com，可切换 sales@mail。
     const selectedSender = senders.find((x) => x.user_id === crmState.museSenderUserId)
       || senders.find((x) => x.sender_email === "info@wildgeeseworkwear.com")
       || senders.find((x) => x.user_id === crmState.currentUser.id)
@@ -1026,8 +1025,8 @@
             <span class="crm-cfg-label">7. 发件邮箱（首封开发信从这个邮箱发）</span>
             <div style="display:flex;gap:4px;flex-wrap:wrap">
               ${senders.length
-                ? senders.map((x) => `<button type="button" class="crm-qchip ${selectedSender && selectedSender.user_id === x.user_id ? "on" : ""}" style="padding:2px 8px;font-size:11px" data-sender-user="${esc(x.user_id)}">${esc(x.name)} · ${esc(x.sender_email)}</button>`).join("")
-                : `<span style="font-size:12px;color:#6b7280">${crmState.museSenders === null ? "正在加载已配置的发件邮箱..." : "未加载到发件邮箱，将使用当前账号的发信设置"}</span>`}
+                ? senders.map((x) => `<button type="button" class="crm-qchip ${selectedSender && selectedSender.user_id === x.user_id ? "on" : ""}" style="padding:2px 8px;font-size:11px" data-sender-user="${esc(x.user_id)}">${esc(x.sender_email)}${x.is_default ? "（默认）" : ""}</button>`).join("")
+                : `<span style="font-size:12px;color:#6b7280">${crmState.museSenders === null ? "正在加载已配置的发件邮箱..." : "未加载到发件邮箱，将使用公司默认邮箱 info@wildgeeseworkwear.com"}</span>`}
             </div>
           </div>
         </div>
@@ -1206,39 +1205,12 @@
   }
 
   async function renderSettingsTab(container) {
-    container.innerHTML = `<div class="crm-card"><p class="sub">正在加载当前账号（${esc(crmState.currentUser.name)}）的发信邮箱设置...</p></div>`;
+    container.innerHTML = `<div class="crm-card"><p class="sub">正在加载公司发件邮箱设置...</p></div>`;
     try {
       const res = await apiJson("/api/admin/crm-settings");
       const st = res.settings || {};
       container.innerHTML = `
         <div class="crm-card" style="max-width:620px">
-          <h3>发信邮箱与开发信签名设置（当前账号：${esc(crmState.currentUser.name)}）</h3>
-          <p class="sub">蒋子文与陈波含各自独立保存自己的发件邮箱、落款署名和联系方式，互不覆盖。保存后，点「写开发信」会自动带入你的发件身份与签名。</p>
-          <div style="display:grid;gap:12px">
-            <div>
-              <label style="font-size:12px;color:#6b7280;font-weight:600">发件邮箱</label>
-              <input class="crm-in" id="set-email" value="${esc(st.sender_email || "info@wildgeeseworkwear.com")}" placeholder="info@wildgeeseworkwear.com" />
-            </div>
-            <div>
-              <label style="font-size:12px;color:#6b7280;font-weight:600">落款署名（发给客户看的英文/品牌名）</label>
-              <input class="crm-in" id="set-name" value="${esc(st.sender_name || "Wild Geese Workwear")}" placeholder="例如：Jason · WILD GEESE Workwear" />
-            </div>
-            <div class="crm-grid-2">
-              <div>
-                <label style="font-size:12px;color:#6b7280;font-weight:600">WhatsApp</label>
-                <input class="crm-in" id="set-wa" value="${esc(st.whatsapp || "+86 18552709488")}" placeholder="+86 18552709488" />
-              </div>
-              <div>
-                <label style="font-size:12px;color:#6b7280;font-weight:600">联系电话（可选）</label>
-                <input class="crm-in" id="set-phone" value="${esc(st.phone || "+86 15050511528")}" placeholder="+86 15050511528" />
-              </div>
-            </div>
-            <div style="display:flex;justify-content:flex-end;margin-top:4px">
-              <button type="button" class="crm-btn primary" id="set-save-btn">保存我的发信配置</button>
-            </div>
-          </div>
-        </div>
-        <div class="crm-card" style="max-width:620px;margin-top:14px">
           <h3>公司发件邮箱（一次性配置，全员共用）</h3>
           <p class="sub">管理员在这里把每个发件邮箱的应用专用密码填一次，之后任何员工登录后台，点「写开发信 → 直接发送」就能发，不用再去 Gmail 里配发件别名。密码加密保存在服务器上，页面不会显示已填的密码。</p>
           <div style="display:grid;gap:14px" id="sender-accounts">
@@ -1265,6 +1237,29 @@
                 <button type="button" class="crm-btn primary" data-save-cred>保存此邮箱配置</button>
               </div>
             </div>`).join("")}
+          </div>
+          <div style="border-top:1px solid #e5e7eb;margin-top:14px;padding-top:12px">
+            <h4 style="margin:0 0 4px;font-size:13px">开发信签名（落款）</h4>
+            <p class="sub">写开发信时自动带入正文落款；发件邮箱只用上面的公司邮箱（默认 info@）。</p>
+            <div style="display:grid;gap:12px">
+              <div>
+                <label style="font-size:12px;color:#6b7280;font-weight:600">落款署名（发给客户看的英文/品牌名）</label>
+                <input class="crm-in" id="set-name" value="${esc(st.sender_name || "Wild Geese Workwear")}" placeholder="例如：WILD GEESE Workwear" />
+              </div>
+              <div class="crm-grid-2">
+                <div>
+                  <label style="font-size:12px;color:#6b7280;font-weight:600">WhatsApp</label>
+                  <input class="crm-in" id="set-wa" value="${esc(st.whatsapp || "+86 18552709488")}" placeholder="+86 18552709488" />
+                </div>
+                <div>
+                  <label style="font-size:12px;color:#6b7280;font-weight:600">联系电话（可选）</label>
+                  <input class="crm-in" id="set-phone" value="${esc(st.phone || "+86 15050511528")}" placeholder="+86 15050511528" />
+                </div>
+              </div>
+              <div style="display:flex;justify-content:flex-end;margin-top:4px">
+                <button type="button" class="crm-btn primary" id="set-save-btn">保存签名</button>
+              </div>
+            </div>
           </div>
         </div>
         <div class="crm-card" style="max-width:620px;margin-top:14px">
@@ -1367,13 +1362,12 @@
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              sender_email: document.getElementById("set-email").value.trim(),
               sender_name: document.getElementById("set-name").value.trim(),
               whatsapp: document.getElementById("set-wa").value.trim(),
               phone: document.getElementById("set-phone").value.trim()
             })
           });
-          toast(`已保存 ${crmState.currentUser.name} 的发信配置`);
+          toast("开发信签名已保存");
         } catch (e) {
           toast("保存失败：" + e.message, true);
         }

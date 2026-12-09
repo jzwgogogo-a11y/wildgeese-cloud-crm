@@ -4,8 +4,8 @@ import { ensureColumns } from "../_schema.js";
 import { listSenderAccounts, saveSenderCredential, deleteSenderCredential, sendViaSmtp } from "../_smtp.js";
 const TPL_EXTRA=[["crm_user_settings","templates_json","TEXT DEFAULT '{}'"]];
 
-// 公司统一发件邮箱：开发信默认从 info@ 发出，作为独立选项出现在发件邮箱选择里；
-// 各账号在「发信邮箱与签名」页保存的邮箱仍保留为可选项，不受影响。
+// 公司统一发件邮箱：开发信默认从 info@ 发出；页面已去掉个人发信配置，
+// 发件选项只剩公司邮箱（info@ / sales@mail）。个人设置表仅保留签名与模板数据。
 export const INFO_SENDER = {
   user_id: "info",
   name: "WILD GEESE",
@@ -53,28 +53,20 @@ export async function onRequestGet(context) {
   const { env } = context;
   const currentUser = (context.data && context.data.user) || CRM_USERS[0];
   const settings = await getUserMailSettings(env, currentUser.id);
-  // 全部已配置账号的发件邮箱，供自动化搜客「发件邮箱」选择使用；
-  // 数据源与本页发信设置一致，某个账号改了发件邮箱后选项自动更新。
-  const senders = [];
-  for (const u of CRM_USERS) {
-    const s = u.id === currentUser.id ? settings : await getUserMailSettings(env, u.id);
-    senders.push({
-      user_id: u.id,
-      name: u.name,
-      sender_email: s.sender_email,
-      sender_name: s.sender_name
-    });
-  }
-  // info@ 作为默认发件选项置顶；若某账号已把发件邮箱设为 info@，不重复添加。
-  if (!senders.some((x) => x.sender_email === INFO_SENDER.sender_email)) {
-    senders.unshift({ ...INFO_SENDER, is_default: true });
-  }
   // 公司发件邮箱一次性配置状态（已配置/未配置，不含任何密码信息）
   let senderAccounts = [];
   try { senderAccounts = await listSenderAccounts(env); } catch {}
-  // 搜客发件选项标注哪些已可在后台直接发送
-  const configuredSet = new Set(senderAccounts.filter((a) => a.configured).map((a) => a.sender_email));
-  for (const x of senders) x.direct_send = configuredSet.has(x.sender_email);
+  // 自动化搜客「发件邮箱」选择只用公司邮箱：info@ 置顶为默认，其次 sales@mail
+  // 及其他已配置的公司地址；不再提供个人账号发件选项。
+  const senders = senderAccounts.map((a) => ({
+    user_id: a.sender_email,
+    name: a.sender_name || "WILD GEESE",
+    sender_email: a.sender_email,
+    sender_name: a.sender_name || "WILD GEESE",
+    is_default: a.sender_email === INFO_SENDER.sender_email,
+    direct_send: Boolean(a.configured)
+  }));
+  if (!senders.length) senders.push({ ...INFO_SENDER, user_id: INFO_SENDER.sender_email, is_default: true, direct_send: false });
   return jsonResponse({ ok: true, user: currentUser, settings, senders, senderAccounts });
 }
 
