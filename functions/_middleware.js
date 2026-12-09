@@ -1,6 +1,23 @@
 import { isAuthorizedRequest, renderLoginPage, resolveCrmUser } from "./api/_auth.js";
 
 export async function onRequest(context) {
+  try {
+    return await handleRequest(context);
+  } catch (e) {
+    // 接口异常兜底：/api/ 一律返回带 message 的 JSON，
+    // 避免 Worker 未捕获异常变成前端看不懂的无 message HTTP 502
+    const path = new URL(context.request.url).pathname;
+    if (path.startsWith("/api/")) {
+      return new Response(
+        JSON.stringify({ ok: false, error: "server_error", message: String(e && e.message || e) }),
+        { status: 502, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } }
+      );
+    }
+    throw e;
+  }
+}
+
+async function handleRequest(context) {
   const { request, env, next } = context;
   const url = new URL(request.url);
   const path = url.pathname;

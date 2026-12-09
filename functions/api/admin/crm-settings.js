@@ -146,10 +146,19 @@ export async function onRequestPut(context) {
 
 // 发送测试邮件：验证某个公司发件邮箱的后台直发是否可用
 export async function onRequestPost(context) {
+  try {
+    return await handleTestSend(context);
+  } catch (e) {
+    // 全流程兜底：任何未预期异常都返回带 message 的 JSON，绝不让前端只看到 HTTP 502
+    return jsonResponse({ ok: false, error: "send_failed", message: "测试发送失败：" + String(e && e.message || e) }, 502);
+  }
+}
+
+async function handleTestSend(context) {
   const { request, env } = context;
   let body;
   try { body = await request.json(); } catch {
-    return jsonResponse({ ok: false, error: "invalid_json" }, 400);
+    return jsonResponse({ ok: false, error: "invalid_json", message: "请求格式不正确" }, 400);
   }
   if (body.action !== "test_send") {
     return jsonResponse({ ok: false, error: "unknown_action" }, 400);

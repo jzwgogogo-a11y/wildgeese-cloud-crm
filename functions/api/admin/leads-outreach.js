@@ -562,12 +562,23 @@ export async function onRequestGet(context) {
 }
 
 export async function onRequestPost(context) {
+  try {
+    return await handleOutreachPost(context);
+  } catch (e) {
+    // 全流程兜底（含查线索、ensureTrackingSchema、台账、buildTrackedHtml 等
+    // 原先 try 之外的步骤）：任何异常都返回带 message 的 JSON，
+    // 绝不让前端只看到无 message 的 HTTP 502。
+    return jsonResponse({ ok: false, error: "send_failed", message: "发送失败：" + String(e && e.message || e) }, 502);
+  }
+}
+
+async function handleOutreachPost(context) {
   const { request, env } = context;
   let body;
   try {
     body = await request.json();
   } catch {
-    return jsonResponse({ ok: false, error: "invalid_json" }, 400);
+    return jsonResponse({ ok: false, error: "invalid_json", message: "请求格式不正确" }, 400);
   }
 
   const action = String(body && body.action || "draft");
@@ -651,33 +662,40 @@ export async function onRequestPost(context) {
     const operator = (context.data && context.data.user && context.data.user.name) || "蒋子文";
     // 打开/点击追踪：先记台账拿 token 再发（对方秒开也不会丢记录），发送失败删台账不改状态。
     // 只对后台直发生效；Gmail 手动发的没有像素，追踪不到。
-    await ensureTrackingSchema(env);
-    const trackToken = newTrackToken();
-    const ins = await env.DB.prepare(
-      `INSERT INTO crm_email_logs (lead_id, to_email, from_email, language, subject, body, status, operator, stage, track_token)
-       VALUES (?, ?, ?, ?, ?, ?, 'sending', ?, ?, ?)`
-    ).bind(leadId, toEmail, fromAddr, lang, subject, emailBody, operator, stage, trackToken).run();
-    const logId = ins && ins.meta && ins.meta.last_row_id;
-    const origin = new URL(request.url).origin;
-    const html = buildTrackedHtml(emailBody, { origin, token: trackToken });
+    let logId = null;
     try {
+      await ensureTrackingSchema(env);
+      const trackToken = newTrackToken();
+      const ins = await env.DB.prepare(
+        `INSERT INTO crm_email_logs (lead_id, to_email, from_email, language, subject, body, status, operator, stage, track_token)
+         VALUES (?, ?, ?, ?, ?, ?, 'sending', ?, ?, ?)`
+      ).bind(leadId, toEmail, fromAddr, lang, subject, emailBody, operator, stage, trackToken).run();
+      logId = ins && ins.meta && ins.meta.last_row_id;
+      const origin = new URL(request.url).origin;
+      const html = buildTrackedHtml(emailBody, { origin, token: trackToken });
       await sendViaSmtp(env, { fromEmail: fromAddr, fromName, to: toEmail, subject, body: emailBody, html });
     } catch (e) {
       if (logId) { try { await env.DB.prepare(`DELETE FROM crm_email_logs WHERE id = ?`).bind(logId).run(); } catch {} }
       return jsonResponse({ ok: false, error: "send_failed", message: String(e && e.message || e) }, 502);
     }
-    if (logId) {
-      await env.DB.prepare(`UPDATE crm_email_logs SET status = 'sent' WHERE id = ?`).bind(logId).run();
-    }
+    // 邮件已真正发出：之后台账/状态更新失败也不能报发送失败，否则会诱发重复发送
     const prevCount = Number(lead.email_count || 0);
     const followDays = prevCount === 0 ? 3 : prevCount === 1 ? 7 : 14;
     const nextFollow = new Date(Date.now() + followDays * 86400 * 1000).toISOString().slice(0, 10);
-    await env.DB.prepare(
-      `UPDATE crm_leads SET status = CASE WHEN status = 'new' THEN 'emailed' ELSE status END,
-       language = ?, email_count = email_count + 1, last_emailed_at = datetime('now'),
-       next_follow_at = ?, updated_at = datetime('now') WHERE id = ?`
-    ).bind(lang, nextFollow, leadId).run();
-    return jsonResponse({ ok: true, mode: "direct_sent", from: fromAddr, to: toEmail, nextFollow, followDays, tracked: true });
+    let warning = "";
+    try {
+      if (logId) {
+        await env.DB.prepare(`UPDATE crm_email_logs SET status = 'sent' WHERE id = ?`).bind(logId).run();
+      }
+      await env.DB.prepare(
+        `UPDATE crm_leads SET status = CASE WHEN status = 'new' THEN 'emailed' ELSE status END,
+         language = ?, email_count = email_count + 1, last_emailed_at = datetime('now'),
+         next_follow_at = ?, updated_at = datetime('now') WHERE id = ?`
+      ).bind(lang, nextFollow, leadId).run();
+    } catch (e) {
+      warning = "邮件已发出，但台账/状态更新失败，请勿重复发送：" + String(e && e.message || e);
+    }
+    return jsonResponse({ ok: true, mode: "direct_sent", from: fromAddr, to: toEmail, nextFollow, followDays, tracked: true, ...(warning ? { warning } : {}) });
   }
 
   return jsonResponse({ ok: false, error: "unknown_action" }, 400);

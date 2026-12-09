@@ -222,10 +222,29 @@ function buildMessage({ fromEmail, fromName, to, subject, body, html }) {
 class SmtpConn {
   constructor(socket) {
     this.socket = socket;
+    // socket.opened/closed 的拒绝若无人处理会变成 unhandled rejection，
+    // 在 Workers 里可能直接把整个请求打成无 message 的 502；先挂空 catch 兜底，
+    // 真正的连接错误仍会从 reader.read()/writer.write() 正常抛出。
+    try { if (socket.opened) socket.opened.catch(() => {}); } catch {}
+    try { if (socket.closed) socket.closed.catch(() => {}); } catch {}
     this.reader = socket.readable.getReader();
     this.writer = socket.writable.getWriter();
     this.decoder = new TextDecoder();
     this.buf = "";
+  }
+  // STARTTLS 升级：startTls() 前必须先释放 reader/writer 的锁，
+  // 否则运行时会抛错（旧 socket 的 reader/writer 升级后也不能再用）。
+  upgradeTls() {
+    try { this.reader.releaseLock(); } catch {}
+    try { this.writer.releaseLock(); } catch {}
+    const tlsSocket = this.socket.startTls();
+    try { if (tlsSocket.opened) tlsSocket.opened.catch(() => {}); } catch {}
+    try { if (tlsSocket.closed) tlsSocket.closed.catch(() => {}); } catch {}
+    this.socket = tlsSocket;
+    this.reader = tlsSocket.readable.getReader();
+    this.writer = tlsSocket.writable.getWriter();
+    this.decoder = new TextDecoder();
+    // STARTTLS 应答已读完，buf 理应为空；万一有残留也保留，避免丢字节
   }
   async readReply() {
     // 读到一行 "250 "（空格）结尾为止；"250-" 为多行续行
@@ -257,8 +276,17 @@ class SmtpConn {
     return reply;
   }
   async close() {
-    try { await this.writer.close(); } catch {}
-    try { this.socket.close(); } catch {}
+    // 不要无限等 writer.close()：连接异常时它可能迟迟不 resolve，
+    // finally 里挂住会让整个请求超时变成无 message 的 502。
+    // 释放锁后直接关 socket，并给关闭动作设短超时兜底。
+    try { this.reader.releaseLock(); } catch {}
+    try { this.writer.releaseLock(); } catch {}
+    try {
+      const p = this.socket.close();
+      if (p && typeof p.catch === "function") {
+        await Promise.race([p.catch(() => {}), new Promise((r) => setTimeout(r, 2000))]);
+      }
+    } catch {}
   }
 }
 
@@ -279,21 +307,29 @@ export async function sendViaSmtp(env, { fromEmail, fromName, to, subject, body,
     throw new Error(`发件邮箱 ${from} 还没在后台配置密码，请先到「发信邮箱与签名」页一次性填好应用专用密码`);
   }
 
-  const { connect } = await import("cloudflare:sockets");
-  let socket = connect(
-    { hostname: cred.smtp_host, port: cred.smtp_port },
-    { secureTransport: "starttls", allowHalfOpen: false }
-  );
-  let conn = new SmtpConn(socket);
+  let connect;
+  try {
+    ({ connect } = await import("cloudflare:sockets"));
+  } catch (e) {
+    throw new Error("当前运行环境不支持 TCP sockets（cloudflare:sockets 加载失败）：" + String(e && e.message || e));
+  }
+  let socket;
+  try {
+    socket = connect(
+      { hostname: cred.smtp_host, port: cred.smtp_port },
+      { secureTransport: "starttls", allowHalfOpen: false }
+    );
+  } catch (e) {
+    throw new Error(`连接邮件服务器 ${cred.smtp_host}:${cred.smtp_port} 失败：` + String(e && e.message || e));
+  }
+  const conn = new SmtpConn(socket);
   const work = (async () => {
     let reply = await conn.readReply();
     if (reply.code !== 220) throw new Error(smtpErrorText(reply));
     await conn.cmd("EHLO wildgeeseworkwear.com", [250]);
     await conn.cmd("STARTTLS", [220]);
-    // 升级 TLS 后换新连接对象继续
-    const tlsSocket = socket.startTls();
-    socket = tlsSocket;
-    conn = new SmtpConn(tlsSocket);
+    // 释放旧 reader/writer 锁后升级 TLS，再从新 socket 重新获取
+    conn.upgradeTls();
     await conn.cmd("EHLO wildgeeseworkwear.com", [250]);
     await conn.cmd("AUTH LOGIN", [334]);
     await conn.cmd(b64encode(new TextEncoder().encode(cred.smtp_user)), [334]);
@@ -307,12 +343,18 @@ export async function sendViaSmtp(env, { fromEmail, fromName, to, subject, body,
     try { await conn.cmd("QUIT", [221]); } catch {}
     return { ok: true, from, to: rcpt };
   })();
+  // 超时后 work 还会继续并最终拒绝；提前挂 catch，避免 unhandled rejection 打崩请求
+  work.catch(() => {});
   let timer;
   const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error("SMTP 发送超时，请稍后再试")), 25000);
+    timer = setTimeout(() => reject(new Error("SMTP 发送超时（25 秒无响应），请稍后再试")), 25000);
   });
   try {
     return await Promise.race([work, timeout]);
+  } catch (e) {
+    // 保证抛出的错误一定带可读 message（含 535 等 SMTP 具体原因），上层原样透传给前端
+    if (e && e.message) throw e;
+    throw new Error("SMTP 发送失败：" + String(e || "未知错误"));
   } finally {
     clearTimeout(timer);
     await conn.close();
