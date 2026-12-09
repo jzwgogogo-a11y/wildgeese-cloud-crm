@@ -278,6 +278,83 @@
       #crm .crm-seg button.on { background:#111827; border-color:#111827; color:#fff; }
       #crm .crm-bar-meter { height:7px; background:#e5e7eb; border-radius:999px; overflow:hidden; margin-top:4px; }
       #crm .crm-bar-meter > i { display:block; height:100%; background:#bd4402; border-radius:999px; }
+
+      /* ===== 精简版式（2026-12）：统一字号、页签、筛选、线索行 ===== */
+      #crm .crm-btn { font-size:13px; font-weight:500; }
+      #crm .crm-pill { font-size:12px; font-weight:500; }
+      #crm .crm-tag { font-size:12px; padding:1px 7px; margin:0; }
+      #crm .crm-link { border:0; background:none; padding:0; color:var(--brand,#bd4402); font-size:inherit; cursor:pointer; }
+      #crm .crm-link:hover { text-decoration:underline; }
+      #crm .crm-dot-sep { margin:0 6px; color:#c4c9d2; }
+      #crm .crm-h-note { margin-left:6px; color:#9ca3af; font-size:12px; font-weight:400; }
+      /* 页签：下划线样式，和按钮区分开 */
+      #crm .crm-tabs { gap:4px; margin:4px 0 18px; border-bottom:1px solid var(--line,#e1e5ec); }
+      #crm .crm-tab { position:relative; padding:10px 14px; border:0; border-radius:0; background:none; color:var(--ink-2,#4a5468); font-size:14px; font-weight:500; }
+      #crm .crm-tab b { margin-left:6px; padding:0 7px; border-radius:999px; background:#f1f3f6; color:var(--ink-3,#5b6375); font-size:12px; font-weight:600; line-height:18px; display:inline-block; }
+      #crm .crm-tab:hover { color:var(--ink,#17213a); }
+      #crm .crm-tab.on { background:none; color:var(--brand,#bd4402); font-weight:600; }
+      #crm .crm-tab.on::after { content:""; position:absolute; left:10px; right:10px; bottom:-1px; height:2px; border-radius:2px; background:var(--brand,#bd4402); }
+      #crm .crm-tab.on b { background:var(--brand-soft,#fbeee6); color:var(--brand,#bd4402); }
+      /* 排序 + 快捷筛选 */
+      #crm .crm-qbar { gap:8px; margin-bottom:10px; }
+      #crm .crm-sort-seg { gap:0; padding:3px; border:1px solid var(--line,#e1e5ec); border-radius:8px; background:#fff; }
+      #crm .crm-sort-seg button { border:0; border-radius:6px; padding:4px 11px; font-size:13px; font-weight:500; color:var(--ink-2,#4a5468); background:none; }
+      #crm .crm-sort-seg button.on { background:var(--ink,#17213a); color:#fff; }
+      #crm .crm-qchip { font-size:13px; font-weight:500; padding:5px 12px; }
+      /* 更多筛选 */
+      #crm details.crm-more-filter { position:relative; }
+      #crm details.crm-more-filter > summary { list-style:none; height:36px; display:inline-flex; align-items:center; padding:0 12px; border:1px solid #e5e7eb; border-radius:8px; background:#fff; font-size:13px; color:#374151; cursor:pointer; white-space:nowrap; }
+      #crm details.crm-more-filter > summary::-webkit-details-marker { display:none; }
+      #crm details.crm-more-filter > summary::after { content:""; width:6px; height:6px; margin-left:8px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(45deg) translateY(-2px); opacity:.6; }
+      #crm details.crm-more-filter.has-value > summary { border-color:var(--brand-line,#f3d6c4); background:var(--brand-soft,#fbeee6); color:var(--brand,#bd4402); }
+      #crm .crm-more-filter-menu { position:absolute; left:0; top:calc(100% + 6px); z-index:40; display:grid; gap:10px; min-width:240px; padding:12px; background:#fff; border:1px solid #e5e7eb; border-radius:12px; box-shadow:0 12px 32px rgba(15,23,42,.14); }
+      #crm .crm-more-filter-menu label { display:grid; gap:4px; font-size:12px; color:#6b7280; }
+      #crm .crm-more-filter-menu select { width:100%; }
+      @media (max-width:640px) { #crm .crm-bar > input, #crm .crm-bar > select { flex:1 1 140px; width:auto; min-width:0; } #crm .crm-bar > input[type=search], #crm .crm-bar > input:first-child { flex-basis:100%; } #crm .crm-tabs, #crm .crm-tab-row { overflow-x:auto; } #crm .crm-more-filter-menu { min-width:min(240px, 86vw); } }
+      /* 线索行 */
+      #crm th { font-size:13px; font-weight:500; padding:10px 14px; }
+      #crm td { padding:14px; }
+      #crm .lead-row td { border-bottom:1px solid #f1f3f6; }
+      #crm .lead-cb { width:36px; }
+      #crm .lead-co { min-width:280px; max-width:400px; }
+      #crm .lead-co-top { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+      #crm .lead-name { padding:0; border:0; background:none; color:var(--ink,#17213a); font-size:14px; font-weight:600; text-align:left; cursor:pointer; }
+      #crm .lead-name:hover { color:var(--brand,#bd4402); }
+      #crm .crm-score-btn { font-size:11.5px; padding:1px 8px; }
+      #crm .lead-sub { display:flex; gap:6px; align-items:baseline; margin-top:3px; font-size:12.5px; color:#6b7280; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      #crm .lead-sub a { color:#6b7280; text-decoration:none; flex:none; }
+      #crm .lead-sub a:hover { color:var(--brand,#bd4402); text-decoration:underline; }
+      #crm .lead-sub i { font-style:normal; color:#c4c9d2; }
+      #crm .lead-sub span { overflow:hidden; text-overflow:ellipsis; }
+      #crm .lead-sig { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:8px; }
+      #crm .lead-comp { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:#6b7280; cursor:help; }
+      #crm .lead-meter { width:44px; height:5px; border-radius:999px; background:#eef0f3; overflow:hidden; }
+      #crm .lead-meter i { display:block; height:100%; border-radius:inherit; background:#9ca3af; }
+      #crm .lead-meter.done i { background:#1f7a4d; }
+      #crm .lead-meter.warn i { background:#d97706; }
+      #crm .lead-meter.danger i { background:#d0703c; }
+      #crm .lead-verdict { font-size:12px; padding:0 7px; border-radius:5px; line-height:20px; background:#f3f4f6; color:#6b7280; cursor:help; }
+      #crm .lead-verdict.done { background:#e7f3ec; color:#1f7a4d; }
+      #crm .lead-verdict.danger { background:#fef3f2; color:#b42318; }
+      #crm .lead-ct { min-width:180px; }
+      #crm .lead-ct-name { font-weight:600; color:var(--ink,#17213a); }
+      #crm .lead-ct-name small { display:block; font-weight:400; font-size:12px; color:#6b7280; }
+      #crm .lead-email { margin-top:2px; font-size:12.5px; color:#374151; word-break:break-all; }
+      #crm .lead-email.is-bounced { color:#b42318; text-decoration:line-through; }
+      #crm .lead-email.is-missing { color:#b42318; }
+      #crm .lead-phone { margin-top:2px; font-size:12px; color:#1f7a4d; }
+      #crm .lead-mk { min-width:130px; white-space:nowrap; }
+      #crm .lead-lang { display:inline-block; margin-left:4px; padding:0 5px; border-radius:4px; background:#f1f3f6; color:#6b7280; font-size:11px; font-weight:600; line-height:17px; vertical-align:1px; }
+      #crm .lead-muted { margin-top:2px; font-size:12px; color:#6b7280; }
+      #crm .lead-st { min-width:150px; }
+      #crm .lead-st-top { display:flex; gap:4px; flex-wrap:wrap; }
+      #crm .lead-follow { margin-top:5px; font-size:12px; color:#6b7280; white-space:nowrap; }
+      #crm .lead-follow.is-due { color:#b42318; font-weight:600; }
+      #crm .lead-amount { margin-top:3px; font-size:12.5px; font-weight:600; color:#1f7a4d; }
+      #crm .lead-op { width:1%; white-space:nowrap; }
+      #crm .lead-op .crm-acts { flex-wrap:nowrap; align-items:center; }
+      #crm .lead-op details.crm-more > summary { width:32px; padding:5px 0; text-align:center; font-size:15px; line-height:1.2; letter-spacing:1px; }
+      #crm .lead-empty { text-align:center; padding:40px 20px !important; color:#9ca3af; }
     `;
     document.head.appendChild(style);
   }
@@ -353,7 +430,7 @@
     root.innerHTML = `
       <div class="head">
         <div>
-          <p class="date">WILD GEESE · 当前登录：<b>${esc(crmState.currentUser.name)}</b> <button type="button" class="crm-btn" id="crm-switch-user" style="padding:2px 8px;margin-left:6px;font-size:11px">切换账号</button></p>
+          <p class="date">当前登录 <b>${esc(crmState.currentUser.name)}</b><span class="crm-dot-sep">·</span><button type="button" class="crm-link" id="crm-switch-user">切换账号</button></p>
           <h1>获客线索</h1>
         </div>
         <div class="head-acts" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
@@ -386,10 +463,10 @@
       </div>
 
       <div class="crm-tabs">
-        <button type="button" class="crm-tab ${crmState.tab === "muse" ? "on" : ""}" data-crm-tab="muse">自动化搜客（Muse 融合引擎）</button>
-        <button type="button" class="crm-tab ${crmState.tab === "scraped" ? "on" : ""}" data-crm-tab="scraped">抓取库（${s.scrapedCount || 0}）</button>
-        <button type="button" class="crm-tab ${crmState.tab === "key" ? "on" : ""}" data-crm-tab="key">关键线索库（${s.keyCount || 0}）</button>
-        <button type="button" class="crm-tab ${crmState.tab === "settings" ? "on" : ""}" data-crm-tab="settings">发信邮箱与签名</button>
+        <button type="button" class="crm-tab ${crmState.tab === "muse" ? "on" : ""}" data-crm-tab="muse">自动搜客</button>
+        <button type="button" class="crm-tab ${crmState.tab === "scraped" ? "on" : ""}" data-crm-tab="scraped">抓取库<b>${s.scrapedCount || 0}</b></button>
+        <button type="button" class="crm-tab ${crmState.tab === "key" ? "on" : ""}" data-crm-tab="key">关键线索库<b>${s.keyCount || 0}</b></button>
+        <button type="button" class="crm-tab ${crmState.tab === "settings" ? "on" : ""}" data-crm-tab="settings">发信设置</button>
       </div>
 
       <div id="crm-body"></div>
@@ -465,57 +542,58 @@
 
           const comp = item.completeness || { percent: 0, missing: [] };
           const compCls = comp.percent >= 80 ? "done" : comp.percent >= 50 ? "warn" : "danger";
-          return `<tr>
-            <td style="width:28px"><input type="checkbox" data-select-id="${item.id}" ${crmState.selectedIds.has(item.id) ? "checked" : ""} /></td>
-            <td>
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                <button type="button" data-detail-id="${item.id}" title="点开看分栏详情" style="font-weight:600;color:#1d4ed8;background:none;border:none;padding:0;cursor:pointer;font-size:14px;text-align:left">${esc(item.company)}</button>
-                <button type="button" class="crm-score-btn ${qCls}" data-score-id="${item.id}" title="点击查看 100 分制得分拆解">${esc(qPrefix)} · ${item.quality_score || 0}分</button>
+          const verdict = item.channel_verdict || "unknown";
+          const verdictCls = verdict === "competitor" ? "danger" : (verdict === "distributor" || verdict === "brand") ? "done" : "muted";
+          const sizeLine = sizeCustomsLine(item);
+          const tags = String(item.product_tags || "").split(",").map((t) => t.trim()).filter(Boolean);
+          const site = item.website ? item.website.replace(/^https?:\/\//, "").replace(/\/$/, "") : "";
+          const compTitle = `资料完整度 ${comp.percent}%${comp.missing && comp.missing.length ? "\n缺：" + comp.missing.join("、") : "\n已齐全"}\n${sizeLine}`;
+          const tracking = item.email_tracking && item.email_tracking.click_count > 0
+            ? `<span class="crm-pill done" title="对方点了开发信里的官网链接（最近 ${esc(item.email_tracking.last_click_at || "")}）。只统计后台直发的邮件">点过链接 ${item.email_tracking.click_count}</span>`
+            : item.email_tracking && item.email_tracking.open_count > 0
+            ? `<span class="crm-pill info" title="对方打开过开发信（首次 ${esc(item.email_tracking.first_open_at || "")}，最近 ${esc(item.email_tracking.last_open_at || "")}）。打开靠图片加载判断，是参考信号：屏蔽图片看不到，Apple 隐私预加载可能造成疑似打开（已单独标注、不计入）">已打开 ${item.email_tracking.open_count}${item.opened_no_reply ? " · 未回复" : ""}</span>`
+            : item.email_tracking && item.email_tracking.machine_open_count > 0
+            ? `<span class="crm-pill muted" title="只有邮箱安全扫描/隐私预加载的疑似自动打开，不算真人打开、不加分">疑似自动打开</span>`
+            : "";
+          return `<tr class="lead-row">
+            <td class="lead-cb"><input type="checkbox" data-select-id="${item.id}" ${crmState.selectedIds.has(item.id) ? "checked" : ""} /></td>
+            <td class="lead-co">
+              <div class="lead-co-top">
+                <button type="button" class="lead-name" data-detail-id="${item.id}" title="查看详情">${esc(item.company)}</button>
+                <button type="button" class="crm-score-btn ${qCls}" data-score-id="${item.id}" title="点击查看 100 分制得分拆解">${esc(qPrefix)} · ${item.quality_score || 0}</button>
               </div>
-              ${item.website ? `<a href="${esc(item.website)}" target="_blank" rel="noopener" style="font-size:12px;color:#2563eb;text-decoration:none">${esc(item.website.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</a>` : ""}
-              ${item.business_type ? `<div style="font-size:12px;color:#6b7280;margin-top:2px">${esc(item.business_type)}</div>` : ""}
-              <div style="margin-top:3px"><span class="crm-pill ${item.channel_verdict === "competitor" ? "danger" : (item.channel_verdict === "distributor" || item.channel_verdict === "brand") ? "done" : "warn"}" title="判定依据：${esc(item.channel_basis || "暂无，点详情/编辑补判定")}">渠道判定：${esc(VERDICT_LABEL[item.channel_verdict] || "未判定")}${item.channel_confidence ? " · 把握" + esc(CONFIDENCE_LABEL[item.channel_confidence] || "") : ""}</span></div>
-              <div style="font-size:11px;color:#4b5563;margin-top:2px" title="${esc([item.size_basis, item.customs_source].filter(Boolean).join("；"))}">${esc(sizeCustomsLine(item))}</div>
-              <div style="margin-top:3px"><span class="crm-pill ${compCls}" title="缺：${esc((comp.missing || []).join("、") || "无")}">信息完整度 ${comp.percent}%${comp.missing && comp.missing.length ? " · 缺 " + esc(comp.missing.slice(0, 4).join("、")) + (comp.missing.length > 4 ? " 等" : "") : " · 已齐全"}</span></div>
-              ${tagsHtml}
-            </td>
-            <td>
-              <div><b>${esc(item.contact || "—")}</b>${item.contact_title ? ` <span style="font-size:11px;color:#6b7280">(${esc(item.contact_title)})</span>` : ""}</div>
-              ${item.email ? `<div style="font-size:12px;color:${item.status === "bounced" ? "#dc2626;text-decoration:line-through" : "#111827"};font-family:monospace">${esc(item.email)}</div>` : `<div style="font-size:12px;color:#dc2626">缺邮箱</div>`}
-              ${(item.phone || item.whatsapp) ? `<div style="font-size:11px;color:#059669;margin-top:2px">${esc([item.whatsapp ? "WA: " + item.whatsapp : "", item.phone ? "Tel: " + item.phone : ""].filter(Boolean).join(" · "))}</div>` : ""}
-            </td>
-            <td>
-              <div>${esc(item.country || "—")}</div>
-              <span class="crm-pill" style="margin-top:3px">${esc(langText)}</span>
-            </td>
-            <td>
-              <span class="crm-pill">${esc(chText)}</span>
-              <div style="font-size:11px;color:#4b5563;margin-top:4px">负责：<b>${esc(item.owner || "蒋子文")}</b></div>
-            </td>
-            <td>
-              <span class="crm-pill ${st.cls}">${esc(st.text)}</span>
-              ${Number(item.estimated_amount) > 0 ? `<div style="font-size:12px;font-weight:700;color:#15803d;margin-top:3px">预计 ${esc(item.currency || "USD")} ${Number(item.estimated_amount).toLocaleString()}</div>` : ""}
-              ${item.next_action ? `<div style="font-size:11px;color:#4b5563;margin-top:2px">下一步：${esc(item.next_action)}</div>` : ""}
-              ${item.lost_reason ? `<div style="font-size:11px;color:#9ca3af;margin-top:2px">搁置/丢单：${esc(item.lost_reason)}</div>` : ""}
-              <div style="font-size:11px;color:${isDue ? "#dc2626;font-weight:700" : "#6b7280"};margin-top:4px">
-                已发 ${item.email_count || 0} 封${item.next_follow_at ? " · " + (isDue ? "待跟进 " : "跟进 ") + esc(item.next_follow_at) : ""}
+              <div class="lead-sub">${site ? `<a href="${esc(item.website)}" target="_blank" rel="noopener">${esc(site)}</a>` : ""}${site && item.business_type ? `<i>·</i>` : ""}${item.business_type ? `<span>${esc(item.business_type)}</span>` : ""}</div>
+              <div class="lead-sig">
+                <span class="lead-comp" title="${esc(compTitle)}"><span class="lead-meter ${compCls}"><i style="width:${Math.max(4, Math.min(100, comp.percent))}%"></i></span>资料 ${comp.percent}%</span>
+                <span class="lead-verdict ${verdictCls}" title="渠道判定依据：${esc(item.channel_basis || "暂无，点详情/编辑补判定")}">${esc(VERDICT_LABEL[verdict] || "未判定")}${item.channel_confidence ? " · " + esc(CONFIDENCE_LABEL[item.channel_confidence] || "") : ""}</span>
+                ${tags.slice(0, 2).map((t) => `<span class="crm-tag">${esc(t)}</span>`).join("")}${tags.length > 2 ? `<span class="crm-tag" title="${esc(tags.slice(2).join("、"))}">+${tags.length - 2}</span>` : ""}
               </div>
-              ${item.email_tracking && item.email_tracking.click_count > 0
-                ? `<div style="margin-top:3px"><span class="crm-pill done" title="对方点了开发信里的官网链接（最近 ${esc(item.email_tracking.last_click_at || "")}）。只统计后台直发的邮件">已点击链接 ${item.email_tracking.click_count} 次</span></div>`
-                : item.email_tracking && item.email_tracking.open_count > 0
-                ? `<div style="margin-top:3px"><span class="crm-pill info" title="对方打开过开发信（首次 ${esc(item.email_tracking.first_open_at || "")}，最近 ${esc(item.email_tracking.last_open_at || "")}）。打开靠图片加载判断，是参考信号：屏蔽图片看不到，Apple 隐私预加载可能造成疑似打开（已单独标注、不计入）">已打开 ${item.email_tracking.open_count} 次${item.opened_no_reply ? " · 未回复，优先跟进" : ""}</span></div>`
-                : item.email_tracking && item.email_tracking.machine_open_count > 0
-                ? `<div style="margin-top:3px"><span class="crm-pill muted" title="只有邮箱安全扫描/隐私预加载的疑似自动打开，不算真人打开、不加分">疑似自动打开 ${item.email_tracking.machine_open_count} 次</span></div>`
-                : ""}
             </td>
-            <td>
+            <td class="lead-ct">
+              <div class="lead-ct-name">${esc(item.contact || "—")}${item.contact_title ? `<small>${esc(item.contact_title)}</small>` : ""}</div>
+              ${item.email ? `<div class="lead-email${item.status === "bounced" ? " is-bounced" : ""}">${esc(item.email)}</div>` : `<div class="lead-email is-missing">缺邮箱</div>`}
+              ${(item.phone || item.whatsapp) ? `<div class="lead-phone">${esc([item.whatsapp ? "WA " + item.whatsapp : "", item.phone ? "Tel " + item.phone : ""].filter(Boolean).join(" · "))}</div>` : ""}
+            </td>
+            <td class="lead-mk">
+              <div>${esc(item.country || "—")} <span class="lead-lang" title="${esc(langText)}">${esc(String(item.language || "en").toUpperCase())}</span></div>
+              <div class="lead-muted">${esc(chText)}</div>
+              <div class="lead-muted">${esc(item.owner || "蒋子文")}</div>
+            </td>
+            <td class="lead-st">
+              <div class="lead-st-top"><span class="crm-pill ${st.cls}">${esc(st.text)}</span>${tracking}</div>
+              <div class="lead-follow${isDue ? " is-due" : ""}">已发 ${item.email_count || 0} 封${item.next_follow_at ? " · " + (isDue ? "待跟进 " : "跟进 ") + esc(item.next_follow_at.slice(5)) : ""}</div>
+              ${Number(item.estimated_amount) > 0 ? `<div class="lead-amount">预计 ${esc(item.currency || "USD")} ${Number(item.estimated_amount).toLocaleString()}</div>` : ""}
+              ${item.next_action ? `<div class="lead-muted" title="下一步">→ ${esc(item.next_action)}</div>` : ""}
+              ${item.lost_reason ? `<div class="lead-muted" title="搁置/丢单原因">搁置：${esc(item.lost_reason)}</div>` : ""}
+            </td>
+            <td class="lead-op">
               <div class="crm-acts">
                 <button type="button" class="crm-btn primary" data-outreach-id="${item.id}">写开发信</button>
-                ${isKey
-                  ? `<button type="button" class="crm-btn" data-library-id="${item.id}" data-library-to="scraped" title="移回抓取库">移回抓取库</button>`
-                  : `<button type="button" class="crm-btn" data-library-id="${item.id}" data-library-to="key" title="升为关键线索，之后重点补全上下游/海关/关键负责人">升为关键线索</button>`}
-                <button type="button" class="crm-btn" data-detail-id="${item.id}">详情</button>
-                <details class="crm-more"><summary>更多</summary><div class="crm-more-menu">
+                <details class="crm-more"><summary title="更多操作">⋯</summary><div class="crm-more-menu">
+                  <button type="button" class="crm-btn" data-detail-id="${item.id}">查看详情</button>
+                  ${isKey
+                    ? `<button type="button" class="crm-btn" data-library-id="${item.id}" data-library-to="scraped">移回抓取库</button>`
+                    : `<button type="button" class="crm-btn" data-library-id="${item.id}" data-library-to="key" title="升为关键线索，之后重点补全上下游/海关/关键负责人">升为关键线索</button>`}
                   <button type="button" class="crm-btn" data-edit-id="${item.id}">编辑补录</button>
                   ${!["replied","qualified","won"].includes(item.status) ? `<button type="button" class="crm-btn" data-replied-id="${item.id}" title="客户已回复，停止后续跟进节奏">标记已回复</button>` : ""}
                   ${item.status !== "bounced" ? `<button type="button" class="crm-btn" data-bounce-id="${item.id}" title="标记为退信无效并降权">标记退信</button>` : ""}
@@ -525,21 +603,19 @@
             </td>
           </tr>`;
         }).join("")
-      : `<tr><td colspan="7" style="text-align:center;padding:36px;color:#9ca3af">${isKey ? "关键线索库暂无符合条件的客户，可在抓取库点「升为关键线索」，或等客户回复后自动升级" : "当前条件下抓取库暂无线索"}，可清空筛选，或切到「自动化搜客」让 Muse 批量挖掘</td></tr>`;
+      : `<tr><td colspan="6" class="lead-empty">${isKey ? "关键线索库暂无符合条件的客户，可在抓取库点「升为关键线索」，或等客户回复后自动升级" : "当前条件下抓取库暂无线索"}，可清空筛选，或切到「自动化搜客」让 Muse 批量挖掘</td></tr>`;
 
     const isMine = crmState.ownerFilter === crmState.currentUser.name;
     const hasActiveChip = isMine || crmState.qualityFilter || crmState.hasContactOnly || crmState.openedNoReplyOnly || crmState.channelVerdictFilter || crmState.dueOnly || crmState.statusFilter || crmState.countryFilter || crmState.channelFilter || crmState.sizeFilter;
 
     container.innerHTML = `
       <div class="crm-qbar">
-        <span style="font-size:12px;color:#6b7280;font-weight:600">排序：</span>
-        <span class="crm-sort-seg">
+        <span class="crm-sort-seg" aria-label="排序">
           <button type="button" class="${crmState.sortBy === "quality" ? "on" : ""}" data-sort-by="quality" title="综合评分高的排前面">按评分</button>
           <button type="button" class="${crmState.sortBy === "newest" ? "on" : ""}" data-sort-by="newest" title="最近搜客查到/入库的排前面">最近查找</button>
           <button type="button" class="${crmState.sortBy === "urgent" ? "on" : ""}" data-sort-by="urgent" title="到期跟进的排前面">跟进紧急</button>
         </span>
-        <span style="font-size:12px;color:#6b7280;font-weight:600;margin-left:8px">快捷筛选：</span>
-        <button type="button" class="crm-qchip ${crmState.openedNoReplyOnly ? "on" : ""}" id="q-opened" title="打开过开发信但还没回复的客户，优先跟进。只统计后台「直接发送」的邮件；打开靠图片加载判断，屏蔽图片看不到、Apple 隐私预加载的疑似打开不计入">已打开未回复（${crmState.stats.openedNoReplyCount || 0}）</button>
+        <button type="button" class="crm-qchip ${crmState.openedNoReplyOnly ? "on" : ""}" id="q-opened" title="打开过开发信但还没回复的客户，优先跟进。只统计后台「直接发送」的邮件；打开靠图片加载判断，屏蔽图片看不到、Apple 隐私预加载的疑似打开不计入">已打开未回复 ${crmState.stats.openedNoReplyCount || 0}</button>
         ${hasActiveChip ? `<button type="button" class="crm-btn" id="q-reset" style="padding:4px 9px;font-size:11px">清空筛选</button>` : ""}
         <span id="crm-bulk-bar" style="margin-left:auto;font-size:12px;color:#6b7280;display:${crmState.selectedIds.size ? "inline" : "none"}">已选 <b id="crm-selected-count">${crmState.selectedIds.size}</b> 家
           <button type="button" class="crm-qchip" id="bulk-library-btn">${isKey ? "批量移回抓取库" : "批量升为关键线索"}</button>
@@ -565,31 +641,32 @@
           <option value="">全部国家</option>
           ${countryOpts}
         </select>
-        <select id="crm-channel-sel">
+        <details class="crm-more-filter${(crmState.channelFilter || crmState.sizeFilter || crmState.channelVerdictFilter) ? " has-value" : ""}"><summary>更多筛选${[crmState.channelFilter, crmState.sizeFilter, crmState.channelVerdictFilter].filter(Boolean).length ? " · " + [crmState.channelFilter, crmState.sizeFilter, crmState.channelVerdictFilter].filter(Boolean).length : ""}</summary><div class="crm-more-filter-menu">
+        <label><span>获客途径</span><select id="crm-channel-sel">
           <option value="">全部途径</option>
           ${channelOpts}
-        </select>
-        <select id="crm-size-sel">
+        </select></label>
+        <label><span>客户规模</span><select id="crm-size-sel">
           <option value="">全部规模</option>
           ${Object.entries(SIZE_LABEL).map(([k, v]) => `<option value="${k}" ${crmState.sizeFilter === k ? "selected" : ""}>${v}</option>`).join("")}
-        </select>
-        <select id="crm-verdict-sel" title="渠道判定：确定渠道分销=官网明说批发/经销、多品牌、有分销网络、无工厂；疑似渠道=证据不全；同行制造商=有工厂做代工贴牌，评分封顶、不进关键库">
+        </select></label>
+        <label><span>渠道判定</span><select id="crm-verdict-sel" title="渠道判定：确定渠道分销=官网明说批发/经销、多品牌、有分销网络、无工厂；疑似渠道=证据不全；同行制造商=有工厂做代工贴牌，评分封顶、不进关键库">
           <option value="">全部渠道判定</option>
           ${Object.entries(VERDICT_LABEL).map(([k, v]) => `<option value="${k}" ${crmState.channelVerdictFilter === k ? "selected" : ""}>${v}</option>`).join("")}
-        </select>
-        <button type="button" class="crm-btn" id="crm-search-btn">筛选</button>
+        </select></label>
+        </div></details>
+        <button type="button" class="crm-btn" id="crm-search-btn">搜索</button>
       </div>
       <div class="crm-table-wrap">
         <table>
           <thead>
             <tr>
               <th style="width:28px"><input type="checkbox" id="crm-select-all" title="全选本页" /></th>
-              <th>公司 / 评分 / 品类</th>
-              <th>决策人 / 邮箱 / 电话</th>
-              <th>国家 / 语言</th>
-              <th>获客途径 / 负责人</th>
+              <th>公司</th>
+              <th>联系人</th>
+              <th>市场 / 来源</th>
               <th>状态 / 跟进</th>
-              <th>操作</th>
+              <th class="lead-op-h"></th>
             </tr>
           </thead>
           <tbody>${rowsHtml}</tbody>
@@ -939,7 +1016,7 @@
       <div class="crm-card" style="margin-bottom:14px">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px">
           <div>
-            <h3>自动化多途径搜客流水线（Muse 融合引擎）</h3>
+            <h3>自动搜客 <span class="crm-h-note">Muse 多途径融合</span></h3>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button type="button" class="crm-btn primary" id="copy-muse-prompt">一键复制全自动指令</button>

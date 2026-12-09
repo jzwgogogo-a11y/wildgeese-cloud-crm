@@ -695,6 +695,7 @@
       .side { position: sticky; top: 0; z-index: 50; height: auto; padding: 10px 12px; gap: 8px; border-right: 0; border-bottom: 1px solid var(--line); }
       .logo { padding: 0 2px; }
       .logo small { display: inline; margin-left: 6px; }
+      .side, .main, .nav { min-width: 0; max-width: 100vw; }
       .nav { flex-direction: row; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
       .nav::-webkit-scrollbar { display: none; }
       .nav button { width: auto; flex: none; padding: 8px 12px; white-space: nowrap; }
@@ -713,6 +714,26 @@
       #crm table td { border: 0 !important; padding: 4px 0 !important; white-space: normal !important; }
       .modal, .dialog, [role="dialog"] { max-width: calc(100vw - 24px) !important; }
     }
+
+    /* ===== 精简（2026-12）：说明文字收进 ? 提示、设置页折叠、博客图例 ===== */
+    .is-hidden { display: none !important; }
+    h1 .tip { vertical-align: 4px; margin-left: 4px; }
+    .head .date { font-size: 13px; }
+    .lg { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 4px 0 10px; vertical-align: -1px; }
+    .lg-pub { background: var(--ok-soft); border: 1px solid #b7dcc6; }
+    .lg-draft { background: var(--muted-soft); border: 1px solid #d5dae2; }
+    .lg-miss { background: #fff; border: 1px dashed #c8cfd9; }
+    details.set-acc { margin-bottom: 12px; }
+    details.set-acc > summary { display: flex; align-items: center; gap: 12px; padding: 16px 20px; list-style: none; cursor: pointer; }
+    details.set-acc > summary::-webkit-details-marker { display: none; }
+    .set-acc-t { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; min-width: 0; }
+    .set-acc-t small { color: var(--ink-3); font-size: 13.5px; font-weight: 400; }
+    .set-acc-chev { margin-left: auto; color: var(--ink-3); transition: transform .15s ease; }
+    details.set-acc[open] .set-acc-chev { transform: rotate(180deg); }
+    details.set-acc[open] > summary { border-bottom: 1px solid var(--line-2); }
+    details.set-acc .panel-b { padding-top: 6px; }
+    details.set-acc .panel-b p { font-size: 14px; line-height: 1.75; color: var(--ink-2); }
+    details.set-acc:hover { border-color: #d5dae2; }
   </style>
 </head>
 <body>
@@ -876,8 +897,7 @@
       <section class="page" id="inq">
         <div class="head">
           <div>
-            <p class="date">客户在网站上填写的询价表</p>
-            <h1>询盘</h1>
+            <h1>询盘 <span class="tip" title="客户在网站上填写的询价表">?</span></h1>
           </div>
           <div class="head-acts">
             <input type="search" id="inq-q" placeholder="搜索姓名、邮箱、电话或留言..." aria-label="搜索询盘">
@@ -907,9 +927,9 @@
       <section class="page" id="data">
         <div class="head">
           <div>
-            <p class="date" id="data-subtitle">只统计真人访客，机房和爬虫已排除</p>
-            <p class="date" id="data-asof">访问与询盘数据：打开页面时现查；排名为 Google 日数据（通常延迟 1–3 天）</p>
-            <h1>网站数据</h1>
+            <p class="date is-hidden" id="data-subtitle">只统计真人访客，机房和爬虫已排除</p>
+            <p class="date is-hidden" id="data-asof">访问与询盘数据：打开页面时现查；排名为 Google 日数据（通常延迟 1–3 天）</p>
+            <h1>网站数据 <span class="tip" title="只统计真人访客，机房和爬虫已排除。访问与询盘数据打开页面时现查；排名为 Google 日数据（通常延迟 1–3 天）">?</span></h1>
           </div>
           <div class="head-acts">
             <div class="period" role="group" aria-label="统计时间" data-period-group>
@@ -928,7 +948,7 @@
             <button type="button" class="on" data-data-mode="basic">常用数据</button>
             <button type="button" data-data-mode="advanced">高级</button>
           </div>
-          <span class="muted" id="data-filter-summary"></span>
+          <span class="muted"><span id="data-filter-summary"></span> <span class="tip" title="点了 WhatsApp/邮箱/电话或开始填表的访客一律保留，不会误伤真人">?</span></span>
         </div>
 
         <!-- 常用数据 -->
@@ -1285,8 +1305,7 @@
         <div id="blog-list-view">
           <div class="head">
             <div>
-              <p class="date">同一篇文章的 8 种语言合并显示，点语言标签进入编辑</p>
-              <h1>博客</h1>
+              <h1>博客 <span class="tip" title="同一篇文章的 8 种语言合并显示，点语言标签进入编辑">?</span></h1>
             </div>
             <div class="head-acts">
               <input type="search" id="blog-search" placeholder="搜索文章标题或网址标识..." aria-label="搜索博客">
@@ -1309,7 +1328,7 @@
           <div class="panel">
             <div class="panel-h" style="padding-bottom:8px">
               <span class="muted" id="blog-count-label">正在加载文章...</span>
-              <span class="muted" title="访问量：真人浏览次数，8 种语言合并，已排除爬虫和机房流量；访客按天计算（同一个人隔天再来算 2 个访客-天）。谷歌已抓取 = 谷歌爬虫来读过这页；已收录有展现 = 已出现在谷歌搜索结果里（数据来自 Search Console），抓取不等于收录。">绿色：已发布　灰色：草稿　虚线：尚未创建　ⓘ 访问量与谷歌状态口径（悬停查看）</span>
+              <span class="muted" title="访问量：真人浏览次数，8 种语言合并，已排除爬虫和机房流量；访客按天计算（同一个人隔天再来算 2 个访客-天）。谷歌已抓取 = 谷歌爬虫来读过这页；已收录有展现 = 已出现在谷歌搜索结果里（数据来自 Search Console），抓取不等于收录。"><i class="lg lg-pub"></i>已发布 <i class="lg lg-draft"></i>草稿 <i class="lg lg-miss"></i>未创建 <span class="tip">?</span></span>
             </div>
             <div class="panel-b" id="blog-posts-list" style="padding-top:4px">
               <div class="empty">正在加载博客文章...</div>
@@ -1447,8 +1466,7 @@
       <section class="page" id="sub">
         <div class="head">
           <div>
-            <p class="date">在网站底部留下邮箱的人</p>
-            <h1>订阅</h1>
+            <h1>订阅 <span class="tip" title="在网站底部留下邮箱的人">?</span></h1>
           </div>
           <div class="head-acts">
             <select id="sub-status-sel" aria-label="按状态筛选"><option value="">全部状态</option><option value="active">有效</option><option value="unsubscribed">已退订</option></select>
@@ -1471,12 +1489,12 @@
       <section class="page" id="settings">
         <div class="head">
           <div>
-            <h1>设置</h1>
+            <h1>设置 <span class="tip" title="各栏目的配置说明和规则，点开查看">?</span></h1>
           </div>
         </div>
 
-        <div class="panel" style="margin-bottom:18px">
-          <div class="panel-h"><h2>自动化搜客怎么配置</h2></div>
+        <details class="panel set-acc">
+          <summary><span class="set-acc-t"><h2>自动化搜客怎么配置</h2><small>设好市场、数量、分数门槛，Muse 自动 5 步搜客入库</small></span><svg class="i set-acc-chev"><use href="#i-chevron"/></svg></summary>
           <div class="panel-b">
             <p>无需手动切换渠道。只需设定<b>目标市场、达标数量、最低价值分、产品关键词、行业、客户类型与发件邮箱</b>，Muse 会自动融合 5 大获客途径并通过官网与公开名录补决策人，全库防撞单并直推写入「获客线索」，直到净新增达标才算完成任务。</p>
             <p><b>STEP 01 锁定目标与双门槛</b>：市场、行业、产品词、客户类型、归属，以及必须净新增的家数和单条价值分门槛（点搜客页卡片可看当前配置）。达标才收工。</p>
@@ -1486,54 +1504,54 @@
             <p><b>STEP 05 直推至「获客线索」</b>：自动写入抓取库（达标自动升关键线索库），打上来源途径与品类标签、匹配 8 语种开发信，并生成本次入库战报。零手动导入、自动配语种。</p>
             <p><b>当前两库 · 获客途径分布</b>：复盘不同途径的线索贡献占比，持续优化搜客方向。</p>
           </div>
-        </div>
+        </details>
 
-        <div class="panel" style="margin-bottom:18px">
-          <div class="panel-h"><h2>线索分库与升级规则</h2></div>
+        <details class="panel set-acc">
+          <summary><span class="set-acc-t"><h2>线索分库与升级规则</h2><small>抓取库 → 关键线索库，什么时候自动升级</small></span><svg class="i set-acc-chev"><use href="#i-chevron"/></svg></summary>
           <div class="panel-b">
             <p><b>抓取库</b>：搜客抓取的总库，在这里筛选，点「升为关键线索」重点跟进。</p>
             <p><b>关键线索库</b>：重点客户，点公司名看分栏详情，「信息完整度」标出还缺什么。</p>
             <p>自动升级：<b>已回复 / 高意向 / 已成交</b>，或静态价值分 <b>≥75 分</b>（满分 80），自动进关键线索库；手动升/移回随时可改（≥75 分移回后刷新会再次自动升入）。</p>
           </div>
-        </div>
+        </details>
 
-        <div class="panel" style="margin-bottom:18px">
-          <div class="panel-h"><h2>评分规则</h2></div>
+        <details class="panel set-acc">
+          <summary><span class="set-acc-t"><h2>评分规则</h2><small>6 个维度打分，静态满分 80 + 互动 20</small></span><svg class="i set-acc-chev"><use href="#i-chevron"/></svg></summary>
           <div class="panel-b">
             <p>评分 6 维度逐项算（联系可达性：直达邮箱 19 / 采购邮箱 16.5 / 泛邮箱 11；决策人；产品匹配；渠道品牌；规模海关；市场完整），静态封顶 80，动态互动 20（回复/打开/点击解锁，机器预取不加分）。点分数看拆解。</p>
             <p>最低价值分门槛为冷线索分（满分 80）：≥65 分为 A 级，≥50 分为 B 级+，≥70 分为高配，也可自定义。</p>
           </div>
-        </div>
+        </details>
 
-        <div class="panel" style="margin-bottom:18px">
-          <div class="panel-h"><h2>渠道判定</h2></div>
+        <details class="panel set-acc">
+          <summary><span class="set-acc-t"><h2>渠道判定</h2><small>渠道分销 / 疑似渠道 / 同行制造商怎么区分</small></span><svg class="i set-acc-chev"><use href="#i-chevron"/></svg></summary>
           <div class="panel-b">
             <p>确定渠道分销 = 官网明说批发/经销、多品牌、有分销网络、无工厂；疑似渠道 = 证据不全；同行制造商 = 有工厂做代工贴牌，评分封顶 44 分，搜客不入库、不进关键库，判定依据点详情看。含国内代工同行。</p>
           </div>
-        </div>
+        </details>
 
-        <div class="panel" style="margin-bottom:18px">
-          <div class="panel-h"><h2>发件邮箱配置</h2></div>
+        <details class="panel set-acc">
+          <summary><span class="set-acc-t"><h2>发件邮箱配置</h2><small>公司邮箱填一次应用密码，全员共用</small></span><svg class="i set-acc-chev"><use href="#i-chevron"/></svg></summary>
           <div class="panel-b">
             <p>管理员在「获客线索 → 发信邮箱与签名」把每个公司发件邮箱的应用专用密码填一次，之后任何员工登录后台，点「写开发信 → 直接发送」就能发，不用再去 Gmail 里配发件别名。密码加密保存在服务器上，页面不会显示已填的密码。</p>
             <p>开发信签名（落款）写开发信时自动带入正文落款；发件邮箱只用公司邮箱（默认 info@wildgeeseworkwear.com，可切换 sales@mail.wildgeeseworkwear.com）。首封开发信从搜客配置里选的发件邮箱发。</p>
           </div>
-        </div>
+        </details>
 
-        <div class="panel" style="margin-bottom:18px">
-          <div class="panel-h"><h2>开发信模板</h2></div>
+        <details class="panel set-acc">
+          <summary><span class="set-acc-t"><h2>开发信模板</h2><small>按场景 × 语种保存话术，自动替换客户信息</small></span><svg class="i set-acc-chev"><use href="#i-chevron"/></svg></summary>
           <div class="panel-b">
             <p>按场景 × 语种保存你自己的话术，写开发信时按每个客户的信息自动替换，每封不一样。点占位符可插入正文；字段为空时自动省略，不会留空白。清空保存即恢复默认模板（默认模板已带个性化开场句）。</p>
           </div>
-        </div>
+        </details>
 
-        <div class="panel" style="margin-bottom:18px">
-          <div class="panel-h"><h2>网站数据与访客排除</h2></div>
+        <details class="panel set-acc">
+          <summary><span class="set-acc-t"><h2>网站数据与访客排除</h2><small>只统计真人访客，哪些流量会被排除</small></span><svg class="i set-acc-chev"><use href="#i-chevron"/></svg></summary>
           <div class="panel-b">
             <p>只统计真人访客：纯机房、扫描和刷量流量已排除，点了 WhatsApp/邮箱或开始填表的访客一律保留。网站数据页可切换查看含机房和爬虫的原始数据。</p>
             <p>访问与询盘数据打开页面时现查；排名为 Google 日数据（通常延迟 1–3 天）。</p>
           </div>
-        </div>
+        </details>
       </section>
 
       <!-- ==================== 6. 获客线索（云端 CRM） ==================== -->
@@ -2434,7 +2452,7 @@
           if (seoAsof) seoAsof.textContent = seoDays.length ? ('数据截至 ' + seoDays[seoDays.length - 1] + '（Google 日数据，通常延迟 1–3 天）') : '排名为 Google 日数据，通常延迟 1–3 天';
 
         document.getElementById('data-filter-summary').textContent = state.filterBots
-          ? `已排除 ${numFmt(s.filtered_out_uv)} 个机房/爬虫访客（${numFmt(s.filtered_out_pv)} 次浏览）；点了 WhatsApp/邮箱/电话或开始填表的访客一律保留`
+          ? `已排除 ${numFmt(s.filtered_out_uv)} 个机房/爬虫访客（${numFmt(s.filtered_out_pv)} 次浏览）`
           : '当前未排除机房和爬虫';
 
         // 常用数据 4 块
@@ -2987,7 +3005,7 @@
           const zhTitle = (zhPost && zhPost.title) ? zhPost.title : manualZh;
           const zhLine = zhTitle
             ? `<div class="post-zh">中文：${esc(zhTitle)}${zhPost && zhPost.title ? '' : '（后台标注）'}</div>`
-            : `<div class="post-zh"><span class="none">中文：暂无中文版（点语言标签新建中文版，或在编辑里填中文标题）</span></div>`;
+            : ``;
           const pubLabel = g.firstPublishedAt ? `发布于 ${fmtTimeShort(g.firstPublishedAt)}` : '尚未发布';
           const updLabel = g.lastUpdatedAt ? `最近更新 ${fmtTimeShort(g.lastUpdatedAt)}` : '';
           let statusNote = '';
@@ -3009,7 +3027,7 @@
           const gsc = anyItem.gsc;
           const statBadges = [];
           if (vs) {
-            statBadges.push(`<span title="真人浏览次数，8 种语言合并，已排除爬虫/机房流量；访客按天计算">访问：近30天 ${vs.pv_30d} 次（${vs.uv_30d} 访客）· 累计 ${vs.pv_total} 次（${vs.uv_total} 访客）</span>`);
+            statBadges.push(`<span title="真人浏览次数，8 种语言合并，已排除爬虫/机房流量；访客按天计算。近30天 ${vs.uv_30d} 访客，累计 ${vs.uv_total} 访客">近30天 ${vs.pv_30d} 次 · 累计 ${vs.pv_total} 次</span>`);
           }
           if (gc) {
             statBadges.push(gc.count > 0
@@ -3501,8 +3519,8 @@
           const pipe = d.pipeline || [];
           const total = pipe.reduce((a, x) => a + Number(x.n || 0), 0);
           el.innerHTML = total
-            ? `<b>高意向管道</b>：${total} 家 · ${pipe.map(x => `${esc(x.currency)} ${Number(x.amount || 0).toLocaleString()}`).join(' + ')} <span class="muted">（预计金额合计，在线索编辑里填写）</span>`
-            : `<b>高意向管道</b>：暂无高意向线索 <span class="muted">（线索标为高意向并填预计金额后，这里显示金额合计）</span>`;
+            ? `<b>高意向管道</b>：${total} 家 · ${pipe.map(x => `${esc(x.currency)} ${Number(x.amount || 0).toLocaleString()}`).join(' + ')} <span class="tip" title="预计金额合计，在线索编辑里填写">?</span>`
+            : `<b>高意向管道</b>：暂无 <span class="tip" title="线索标为高意向并填预计金额后，这里显示金额合计">?</span>`;
         } catch {}
       }
 
@@ -3521,6 +3539,6 @@
       }, 300000);
     })();
   </script>
-  <script src="/crm.js?v=20261209t" defer></script>
+  <script src="/crm.js?v=20261209ui1" defer></script>
 </body>
 </html>
