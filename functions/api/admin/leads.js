@@ -1,7 +1,9 @@
 import { jsonResponse } from "../_utils.js";
+import { CRM_USERS, resolveCrmUser } from "../_auth.js";
 
 const VALID_STATUS = new Set(["new", "emailed", "replied", "qualified", "won", "archived"]);
 const VALID_LANG = new Set(["en", "de", "fr", "es", "pt", "ru", "ar", "zh"]);
+const VALID_OWNERS = new Set(CRM_USERS.map((u) => u.name));
 
 export function inferLanguageFromCountry(country, explicitLang) {
   const lang = String(explicitLang || "").trim().toLowerCase();
@@ -47,10 +49,12 @@ export async function onRequestGet(context) {
   const status = (url.searchParams.get("status") || "").trim();
   const country = (url.searchParams.get("country") || "").trim();
   const source = (url.searchParams.get("source") || "").trim();
+  const owner = (url.searchParams.get("owner") || "").trim();
   const q = (url.searchParams.get("q") || "").trim();
   const format = (url.searchParams.get("format") || "").trim();
+  const currentUser = (context.data && context.data.user) || CRM_USERS[0];
 
-  let sql = `SELECT id, company, contact, email, phone, whatsapp, website, country, language, business_type, source, status, next_follow_at, last_emailed_at, email_count, notes, created_at, updated_at FROM crm_leads WHERE 1=1`;
+  let sql = `SELECT id, company, contact, email, phone, whatsapp, website, country, language, business_type, source, owner, status, next_follow_at, last_emailed_at, email_count, notes, created_at, updated_at FROM crm_leads WHERE 1=1`;
   const binds = [];
 
   if (status && VALID_STATUS.has(status)) {
@@ -65,6 +69,10 @@ export async function onRequestGet(context) {
     sql += ` AND source = ?`;
     binds.push(source);
   }
+  if (owner && VALID_OWNERS.has(owner)) {
+    sql += ` AND owner = ?`;
+    binds.push(owner);
+  }
   if (q) {
     sql += ` AND (company LIKE ? OR contact LIKE ? OR email LIKE ? OR country LIKE ? OR business_type LIKE ? OR notes LIKE ?)`;
     const like = `%${q}%`;
@@ -78,12 +86,12 @@ export async function onRequestGet(context) {
     const items = results || [];
 
     if (format === "csv") {
-      const headers = ["ID", "公司名称", "联系人", "邮箱", "电话", "WhatsApp", "官网", "国家", "语言", "业务类型", "来源", "状态", "已发信数", "下次跟进", "备注", "创建时间"];
+      const headers = ["ID", "公司名称", "联系人", "邮箱", "电话", "WhatsApp", "官网", "国家", "语言", "业务类型", "来源", "负责人", "状态", "已发信数", "下次跟进", "备注", "创建时间"];
       const lines = [headers.map(escapeCsvCell).join(",")];
       for (const r of items) {
         lines.push([
           r.id, r.company, r.contact, r.email, r.phone, r.whatsapp, r.website,
-          r.country, r.language, r.business_type, r.source, r.status,
+          r.country, r.language, r.business_type, r.source, r.owner || "蒋子文", r.status,
           r.email_count, r.next_follow_at, r.notes, r.created_at
         ].map(escapeCsvCell).join(","));
       }
@@ -120,7 +128,7 @@ export async function onRequestGet(context) {
       .sort((a, b) => b[1] - a[1])
       .map(([name, count]) => ({ name, count }));
 
-    return jsonResponse({ ok: true, items, stats, countries });
+    return jsonResponse({ ok: true, items, stats, countries, currentUser, users: CRM_USERS });
   } catch (e) {
     return jsonResponse({ ok: false, error: "server_error", detail: String(e && e.message || e) }, 500);
   }
@@ -141,7 +149,9 @@ export async function onRequestPost(context) {
     return jsonResponse({ ok: false, error: "invalid_batch_size" }, 400);
   }
 
+  const currentUser = (context.data && context.data.user) || CRM_USERS[0];
   const defaultSource = cleanStr(body && body.source, 60) || "manual";
+  const defaultOwner = body && body.owner ? resolveCrmUser(body.owner).name : currentUser.name;
   let inserted = 0;
   let skipped = 0;
   const createdIds = [];
@@ -161,11 +171,12 @@ export async function onRequestPost(context) {
       const language = inferLanguageFromCountry(country, raw.language || raw.lang);
       const businessType = cleanStr(raw.business_type || raw.businessType || raw.business, 200);
       const source = cleanStr(raw.source, 60) || defaultSource;
+      const owner = raw.owner ? resolveCrmUser(raw.owner).name : defaultOwner;
       const status = VALID_STATUS.has(raw.status) ? raw.status : "new";
       const nextFollowAt = cleanStr(raw.next_follow_at || raw.nextFollowAt, 30);
       const notes = cleanStr(raw.notes || raw.remark, 2000);
 
-      // Deduplicate by email (case-insensitive) or exact website
+      // Deduplicate globally across all owners by email (case-insensitive) or exact website
       if (email) {
         const dup = await env.DB.prepare(`SELECT id FROM crm_leads WHERE lower(email) = ? LIMIT 1`).bind(email).first();
         if (dup) { skipped += 1; continue; }
@@ -175,9 +186,9 @@ export async function onRequestPost(context) {
       }
 
       const res = await env.DB.prepare(
-        `INSERT INTO crm_leads (company, contact, email, phone, whatsapp, website, country, language, business_type, source, status, next_follow_at, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).bind(company, contact, email, phone, whatsapp, website, country, language, businessType, source, status, nextFollowAt, notes).run();
+        `INSERT INTO crm_leads (company, contact, email, phone, whatsapp, website, country, language, business_type, source, owner, status, next_follow_at, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(company, contact, email, phone, whatsapp, website, country, language, businessType, source, owner, status, nextFollowAt, notes).run();
 
       inserted += 1;
       if (res && res.meta && res.meta.last_row_id) createdIds.push(res.meta.last_row_id);
@@ -215,6 +226,7 @@ export async function onRequestPut(context) {
     ["country", (v) => cleanStr(v, 80)],
     ["language", (v) => (VALID_LANG.has(String(v || "").toLowerCase()) ? String(v).toLowerCase() : "en")],
     ["business_type", (v) => cleanStr(v, 200)],
+    ["owner", (v) => resolveCrmUser(v).name],
     ["status", (v) => (VALID_STATUS.has(String(v || "")) ? String(v) : null)],
     ["next_follow_at", (v) => cleanStr(v, 30)],
     ["notes", (v) => cleanStr(v, 2000)]

@@ -35,14 +35,17 @@
     tab: "list",
     statusFilter: "",
     countryFilter: "",
+    ownerFilter: "",
     q: "",
     items: [],
     stats: { total: 0, newCount: 0, emailedCount: 0, repliedCount: 0, dueFollowCount: 0 },
     countries: [],
+    currentUser: { id: "jiangziwen", name: "蒋子文" },
+    users: [{ id: "jiangziwen", name: "蒋子文" }, { id: "chenbohan", name: "陈波含" }],
     discoverItems: [],
     activeLead: null,
     draftLang: "en",
-    mailerReady: false,
+    draftStage: "intro",
     loadedOnce: false
   };
 
@@ -124,12 +127,15 @@
     const params = new URLSearchParams();
     if (crmState.statusFilter) params.set("status", crmState.statusFilter);
     if (crmState.countryFilter) params.set("country", crmState.countryFilter);
+    if (crmState.ownerFilter) params.set("owner", crmState.ownerFilter);
     if (crmState.q) params.set("q", crmState.q);
     try {
       const data = await apiJson(`/api/admin/leads?${params.toString()}`);
       crmState.items = data.items || [];
       crmState.stats = data.stats || crmState.stats;
       crmState.countries = data.countries || [];
+      if (data.currentUser) crmState.currentUser = data.currentUser;
+      if (Array.isArray(data.users) && data.users.length) crmState.users = data.users;
       crmState.loadedOnce = true;
       updateNavBadge();
       renderCrm();
@@ -154,7 +160,7 @@
     root.innerHTML = `
       <div class="head">
         <div>
-          <p class="date">WILD GEESE · 云端获客与多语言外联</p>
+          <p class="date">WILD GEESE · 当前登录：<b>${esc(crmState.currentUser.name)}</b> <button type="button" class="crm-btn" id="crm-switch-user" style="padding:2px 8px;margin-left:6px;font-size:11px">切换账号</button></p>
           <h1>获客线索</h1>
         </div>
         <div class="head-acts" style="display:flex;gap:8px;flex-wrap:wrap">
@@ -189,6 +195,14 @@
       });
     });
 
+    document.getElementById("crm-switch-user").addEventListener("click", async () => {
+      await fetch("/api/auth/otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "logout" })
+      }).catch(() => {});
+      window.location.reload();
+    });
     document.getElementById("crm-add-btn").addEventListener("click", () => openLeadModal(null));
     document.getElementById("crm-import-btn").addEventListener("click", openImportModal);
     document.getElementById("crm-export-btn").addEventListener("click", () => {
@@ -238,7 +252,7 @@
               <div>${esc(item.country || "—")}</div>
               <span class="crm-pill" style="margin-top:3px">${esc(langText)}</span>
             </td>
-            <td><span class="crm-pill">${esc(srcText)}</span></td>
+            <td><span class="crm-pill">${esc(srcText)}</span><div style="font-size:11px;color:#4b5563;margin-top:4px">负责：<b>${esc(item.owner || "蒋子文")}</b></div></td>
             <td>
               <span class="crm-pill ${st.cls}">${esc(st.text)}</span>
               <div style="font-size:11px;color:#6b7280;margin-top:4px">已发 ${item.email_count || 0} 封${item.next_follow_at ? " · 跟进 " + esc(item.next_follow_at) : ""}</div>
@@ -264,6 +278,10 @@
           <option value="replied" ${crmState.statusFilter === "replied" ? "selected" : ""}>已回复</option>
           <option value="qualified" ${crmState.statusFilter === "qualified" ? "selected" : ""}>高意向</option>
           <option value="won" ${crmState.statusFilter === "won" ? "selected" : ""}>已成交</option>
+        </select>
+        <select id="crm-owner-sel">
+          <option value="">全部负责人</option>
+          ${crmState.users.map((u) => `<option value="${esc(u.name)}" ${crmState.ownerFilter === u.name ? "selected" : ""}>${esc(u.name)}</option>`).join("")}
         </select>
         <select id="crm-country-sel">
           <option value="">全部国家</option>
@@ -291,11 +309,13 @@
     const doFilter = () => {
       crmState.q = document.getElementById("crm-q").value.trim();
       crmState.statusFilter = document.getElementById("crm-status-sel").value;
+      crmState.ownerFilter = document.getElementById("crm-owner-sel").value;
       crmState.countryFilter = document.getElementById("crm-country-sel").value;
       loadLeads();
     };
     document.getElementById("crm-search-btn").addEventListener("click", doFilter);
     document.getElementById("crm-status-sel").addEventListener("change", doFilter);
+    document.getElementById("crm-owner-sel").addEventListener("change", doFilter);
     document.getElementById("crm-country-sel").addEventListener("change", doFilter);
     document.getElementById("crm-q").addEventListener("keydown", (e) => { if (e.key === "Enter") doFilter(); });
 
@@ -516,7 +536,7 @@ Body:
   function openLeadModal(lead) {
     const modalRoot = document.getElementById("crm-modal-root");
     const isEdit = Boolean(lead);
-    const d = lead || { company: "", contact: "", email: "", phone: "", whatsapp: "", website: "", country: "", language: "en", business_type: "", status: "new", next_follow_at: "", notes: "" };
+    const d = lead || { company: "", contact: "", email: "", phone: "", whatsapp: "", website: "", country: "", language: "en", business_type: "", owner: crmState.currentUser.name, status: "new", next_follow_at: "", notes: "" };
 
     modalRoot.innerHTML = `
       <div class="crm-modal-bg" id="crm-modal-bg">
@@ -537,6 +557,11 @@ Body:
               </select>
             </div>
             <div><label style="font-size:12px;color:#6b7280">业务类型</label><input class="crm-in" id="f-btype" value="${esc(d.business_type)}" placeholder="PPE Distributor / Private Label" /></div>
+            <div><label style="font-size:12px;color:#6b7280">负责人</label>
+              <select class="crm-in" id="f-owner">
+                ${crmState.users.map((u) => `<option value="${esc(u.name)}" ${(d.owner || crmState.currentUser.name) === u.name ? "selected" : ""}>${esc(u.name)}</option>`).join("")}
+              </select>
+            </div>
             <div><label style="font-size:12px;color:#6b7280">状态</label>
               <select class="crm-in" id="f-status">
                 ${Object.entries(STATUS_LABEL).map(([k, v]) => `<option value="${k}" ${d.status === k ? "selected" : ""}>${v.text}</option>`).join("")}
@@ -567,6 +592,7 @@ Body:
         country: document.getElementById("f-country").value.trim(),
         language: document.getElementById("f-lang").value,
         business_type: document.getElementById("f-btype").value.trim(),
+        owner: document.getElementById("f-owner").value,
         status: document.getElementById("f-status").value,
         phone: document.getElementById("f-phone").value.trim(),
         next_follow_at: document.getElementById("f-follow").value,

@@ -352,7 +352,7 @@ export async function onRequestGet(context) {
     let logs = [];
     if (leadId && Number.isInteger(leadId)) {
       const res = await env.DB.prepare(
-        `SELECT id, lead_id, to_email, from_email, language, subject, body, status, provider_message_id, error, created_at
+        `SELECT id, lead_id, to_email, from_email, language, subject, body, status, operator, created_at
          FROM crm_email_logs WHERE lead_id = ? ORDER BY id DESC LIMIT 30`
       ).bind(leadId).all();
       logs = res.results || [];
@@ -405,12 +405,13 @@ export async function onRequestPost(context) {
     }
 
     const fromAddr = (env && env.OUTREACH_FROM_EMAIL) || "sales@mail.wildgeeseworkwear.com";
+    const operator = (context.data && context.data.user && context.data.user.name) || "蒋子文";
     const nextFollow = new Date(Date.now() + 3 * 86400 * 1000).toISOString().slice(0, 10);
 
     await env.DB.prepare(
-      `INSERT INTO crm_email_logs (lead_id, to_email, from_email, language, subject, body, status)
-       VALUES (?, ?, ?, ?, ?, ?, 'sent')`
-    ).bind(leadId, toEmail, fromAddr, lang, subject, emailBody).run();
+      `INSERT INTO crm_email_logs (lead_id, to_email, from_email, language, subject, body, status, operator)
+       VALUES (?, ?, ?, ?, ?, ?, 'sent', ?)`
+    ).bind(leadId, toEmail, fromAddr, lang, subject, emailBody, operator).run();
     await env.DB.prepare(
       `UPDATE crm_leads SET status = CASE WHEN status = 'new' THEN 'emailed' ELSE status END,
        language = ?, email_count = email_count + 1, last_emailed_at = datetime('now'),

@@ -8,6 +8,18 @@
 
 const SESSION_COOKIE_NAME = "__Host-wg_admin_session";
 
+export const CRM_USERS = [
+  { id: "jiangziwen", name: "蒋子文" },
+  { id: "chenbohan", name: "陈波含" }
+];
+
+export function resolveCrmUser(input) {
+  const raw = String(input || "").trim();
+  const low = raw.toLowerCase();
+  if (low === "chenbohan" || raw === "陈波含") return CRM_USERS[1];
+  return CRM_USERS[0];
+}
+
 const WEAK_PASSWORDS = new Set([
   "123456789012",
   "1234567890ab",
@@ -212,6 +224,9 @@ export function renderLoginPage() {
       color: #6d6d6d; text-decoration: underline; cursor: pointer; background: none; border: none; padding: 0;
     }
     .msg { font-size: 13px; margin-top: 12px; text-align: center; min-height: 20px; }
+    .user-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+    .user-opt { margin: 0; padding: 10px 12px; border-radius: 9px; border: 1.5px solid #e2e8f0; background: #fff; color: #334155; font-size: 14px; font-weight: 600; cursor: pointer; }
+    .user-opt.on { border-color: #ea580c; background: #fff7ed; color: #c2410c; }
     .err { color: #dc3545; }
     .ok { color: #198754; }
     #mode-otp, #step-code { display: none; }
@@ -228,6 +243,11 @@ export function renderLoginPage() {
 
     <!-- 默认：固定密码登录 -->
     <div id="mode-pass">
+      <label>选择登录账号</label>
+      <div class="user-pick" id="user-pick">
+        <button type="button" class="user-opt on" data-u="jiangziwen">蒋子文</button>
+        <button type="button" class="user-opt" data-u="chenbohan">陈波含</button>
+      </div>
       <label for="login-pass">管理密码</label>
       <input type="password" id="login-pass" placeholder="请输入管理密码" autocomplete="current-password">
       <button type="button" id="pass-login-btn">立即登录</button>
@@ -255,6 +275,13 @@ export function renderLoginPage() {
     (function() {
       const passEl = document.getElementById('login-pass');
       const passBtn = document.getElementById('pass-login-btn');
+      let selectedUser = 'jiangziwen';
+      document.querySelectorAll('#user-pick .user-opt').forEach(btn => {
+        btn.addEventListener('click', () => {
+          selectedUser = btn.dataset.u || 'jiangziwen';
+          document.querySelectorAll('#user-pick .user-opt').forEach(b => b.classList.toggle('on', b === btn));
+        });
+      });
       const modePass = document.getElementById('mode-pass');
       const modeOtp = document.getElementById('mode-otp');
       const emailEl = document.getElementById('login-email');
@@ -279,7 +306,7 @@ export function renderLoginPage() {
           const r = await fetch('/api/auth/otp', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'password', password })
+            body: JSON.stringify({ action: 'password', user: selectedUser, password })
           });
           const d = await r.json();
           if (!d.ok) throw new Error(d.message || '密码错误');
@@ -398,7 +425,13 @@ async function handleOtpRequestInner(context) {
 
   const ip = request.headers.get("CF-Connecting-IP") || "0.0.0.0";
 
-  // 2. Fixed password login (user explicitly confirmed keeping 10-char password on 2026-11-23)
+  // 1.5 Logout (clears session cookie for account switching)
+  if (body.action === "logout") {
+    const clearCookie = `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+    return jsonResp({ ok: true }, 200, { "Set-Cookie": clearCookie });
+  }
+
+  // 2. Fixed password login (shared ADMIN_PASSWORD for both 蒋子文 & 陈波含, zero extra config)
   if (body.action === "password") {
     const expectedPass = typeof env.ADMIN_PASSWORD === "string" ? env.ADMIN_PASSWORD : "";
     if (expectedPass.length < 10 || WEAK_PASSWORDS.has(expectedPass.toLowerCase())) {
@@ -424,9 +457,10 @@ async function handleOtpRequestInner(context) {
       return jsonResp({ ok: false, error: "unauthorized", message: "密码错误" }, 401);
     }
 
-    const sessionToken = await createSessionToken(secret, allowedEmail);
+    const picked = resolveCrmUser(body.user || body.owner);
+    const sessionToken = await createSessionToken(secret, picked.id);
     const cookie = `${SESSION_COOKIE_NAME}=${sessionToken}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`;
-    return jsonResp({ ok: true }, 200, { "Set-Cookie": cookie });
+    return jsonResp({ ok: true, user: picked }, 200, { "Set-Cookie": cookie });
   }
 
   // 3. Email OTP flow
