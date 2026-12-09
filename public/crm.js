@@ -1803,31 +1803,61 @@
       toast("统计待发失败：" + e.message, true);
       return;
     }
-    const eligible = pending.filter((it) => (it.email || "").trim() && Number(it.quality_score || 0) >= BATCH_SEND_MIN_SCORE);
+    const eligible = pending
+      .filter((it) => (it.email || "").trim() && Number(it.quality_score || 0) >= BATCH_SEND_MIN_SCORE)
+      .sort((a, b) => Number(b.quality_score || 0) - Number(a.quality_score || 0));
     const skipLow = pending.filter((it) => (it.email || "").trim() && Number(it.quality_score || 0) < BATCH_SEND_MIN_SCORE).length;
     const skipNoEmail = pending.filter((it) => !(it.email || "").trim()).length;
     const skipped = pending.length - eligible.length;
+    let batchLimit = 20;
+    const selectedLeads = () => (batchLimit > 0 ? eligible.slice(0, batchLimit) : eligible);
 
     modalRoot.innerHTML = `
       <div class="crm-modal-bg">
         <div class="crm-modal" style="max-width:560px">
           <h3 style="margin:0 0 10px">批量发送首封开发信</h3>
-          <p style="font-size:13px;color:#374151;line-height:1.8;margin:0">
-            将发送 <b>${eligible.length} 家</b>（待发首封且价值分 ≥${BATCH_SEND_MIN_SCORE} 分）<br>
-            跳过 ${skipped} 家（${BATCH_SEND_MIN_SCORE} 分以下 ${skipLow} 家、无邮箱 ${skipNoEmail} 家）<br>
-            发件邮箱：${BATCH_SEND_FROM}，每封按客户信息个性化生成，间隔约 2.5 秒逐封发送
-          </p>
+          <div style="display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:13px;color:#374151">
+            <span>本次发送</span>
+            <button type="button" class="crm-qchip on" data-batch-limit="20">20 家</button>
+            <button type="button" class="crm-qchip" data-batch-limit="50">50 家</button>
+            <button type="button" class="crm-qchip" data-batch-limit="0">全部</button>
+          </div>
+          <p id="batch-summary" style="font-size:13px;color:#374151;line-height:1.8;margin:0"></p>
           <div id="batch-progress" style="font-size:13px;color:#1d4ed8;margin-top:12px;min-height:20px"></div>
           <div id="batch-result" style="font-size:12px;color:#374151;line-height:1.7;margin-top:6px;max-height:220px;overflow:auto"></div>
           <div style="margin-top:16px;display:flex;justify-content:flex-end;gap:8px">
             <button type="button" class="crm-btn" id="batch-cancel">取消</button>
-            <button type="button" class="crm-btn primary" id="batch-start" ${eligible.length ? "" : "disabled"}>开始发送（${eligible.length} 家）</button>
+            <button type="button" class="crm-btn primary" id="batch-start" ${eligible.length ? "" : "disabled"}>开始发送</button>
           </div>
         </div>
       </div>`;
 
     const close = () => { modalRoot.innerHTML = ""; };
     document.getElementById("batch-cancel").onclick = () => { if (!crmState.batchSending) close(); };
+
+    const renderBatchSummary = () => {
+      const sel = selectedLeads();
+      const remain = eligible.length - sel.length;
+      const hi = sel.length ? Number(sel[0].quality_score || 0) : 0;
+      const lo = sel.length ? Number(sel[sel.length - 1].quality_score || 0) : 0;
+      document.getElementById("batch-summary").innerHTML =
+        `将发送 <b>${sel.length} 家</b>（按价值分从高到低${sel.length ? `，最高 ${hi} 分、最低 ${lo} 分` : ""}）<br>` +
+        (remain > 0 ? `剩余待发 ${remain} 家留待下批<br>` : "") +
+        `跳过 ${skipped} 家（${BATCH_SEND_MIN_SCORE} 分以下 ${skipLow} 家、无邮箱 ${skipNoEmail} 家）<br>` +
+        `发件邮箱：${BATCH_SEND_FROM}，每封按客户信息个性化生成，间隔约 2.5 秒逐封发送`;
+      const startBtn = document.getElementById("batch-start");
+      startBtn.disabled = !sel.length;
+      startBtn.textContent = `开始发送（${sel.length} 家）`;
+    };
+    modalRoot.querySelectorAll("[data-batch-limit]").forEach((btn) => {
+      btn.onclick = () => {
+        if (crmState.batchSending) return;
+        batchLimit = Number(btn.dataset.batchLimit || 0);
+        modalRoot.querySelectorAll("[data-batch-limit]").forEach((b) => b.classList.toggle("on", b === btn));
+        renderBatchSummary();
+      };
+    });
+    renderBatchSummary();
 
     document.getElementById("batch-start").onclick = async () => {
       const startBtn = document.getElementById("batch-start");
@@ -1845,9 +1875,10 @@
       let processed = 0;
       let stopped = false;
 
-      for (const lead of eligible) {
+      const batch = selectedLeads();
+      for (const lead of batch) {
         processed += 1;
-        progressEl.textContent = `正在发送 ${processed}/${eligible.length}：${lead.company}（成功 ${okCount} · 失败 ${failures.length}）`;
+        progressEl.textContent = `正在发送 ${processed}/${batch.length}：${lead.company}（成功 ${okCount} · 失败 ${failures.length}）`;
         try {
           const lang = lead.language || "de";
           const draftRes = await apiJson("/api/admin/leads-outreach", {
@@ -1870,17 +1901,19 @@
           consecutiveFails += 1;
           if (consecutiveFails >= 3) { stopped = true; break; }
         }
-        if (processed < eligible.length) await sleepMs(2500);
+        if (processed < batch.length) await sleepMs(2500);
       }
 
-      const unprocessed = eligible.length - processed;
+      const unprocessed = batch.length - processed;
+      const remainNext = eligible.length - batch.length;
       crmState.batchSending = false;
       progressEl.textContent = stopped
-        ? `已自动停止：连续 3 家发送失败（已处理 ${processed}/${eligible.length}）`
-        : `发送完成：${processed}/${eligible.length}`;
+        ? `已自动停止：连续 3 家发送失败（已处理 ${processed}/${batch.length}）`
+        : `发送完成：${processed}/${batch.length}`;
       resultEl.innerHTML =
         `成功 <b>${okCount} 家</b> · 失败 ${failures.length} 家 · 跳过 ${skipped} 家` +
         (unprocessed > 0 ? ` · 未处理 ${unprocessed} 家` : "") +
+        (remainNext > 0 ? ` · 剩余待发 ${remainNext} 家留待下批` : "") +
         (failures.length
           ? `<div style="margin-top:8px;color:#b91c1c">${failures.map((f) => `${esc(f.company)}：${esc(f.error)}`).join("<br>")}</div>`
           : "");
