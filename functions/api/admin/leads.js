@@ -1,0 +1,260 @@
+import { jsonResponse } from "../_utils.js";
+
+const VALID_STATUS = new Set(["new", "emailed", "replied", "qualified", "won", "archived"]);
+const VALID_LANG = new Set(["en", "de", "fr", "es", "pt", "ru", "ar", "zh"]);
+
+export function inferLanguageFromCountry(country, explicitLang) {
+  const lang = String(explicitLang || "").trim().toLowerCase();
+  if (VALID_LANG.has(lang)) return lang;
+  const c = String(country || "").trim().toLowerCase();
+  if (!c) return "en";
+  if (/germany|deutschland|austria|österreich|switzerland|schweiz|德国|奥地利|瑞士/.test(c)) return "de";
+  if (/france|belgium|belgique|morocco|maroc|algeria|法国|比利时/.test(c)) return "fr";
+  if (/spain|españa|mexico|méxico|chile|colombia|peru|argentina|ecuador|西班牙|墨西哥|智利|哥伦比亚|秘鲁|阿根廷/.test(c)) return "es";
+  if (/brazil|brasil|portugal|巴西|葡萄牙/.test(c)) return "pt";
+  if (/russia|kazakhstan|belarus|俄罗斯|哈萨克斯坦/.test(c)) return "ru";
+  if (/saudi|uae|emirates|qatar|kuwait|oman|bahrain|egypt|jordan|沙特|阿联酋|卡塔尔|科威特|阿曼|中东/.test(c)) return "ar";
+  if (/china|taiwan|hong kong|中国/.test(c)) return "zh";
+  return "en";
+}
+
+function cleanStr(val, max = 300) {
+  return String(val ?? "").trim().slice(0, max);
+}
+
+function normalizeEmail(val) {
+  const s = String(val ?? "").trim().toLowerCase();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) ? s.slice(0, 180) : "";
+}
+
+function normalizeWebsite(val) {
+  const s = String(val ?? "").trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) return s.slice(0, 300);
+  if (/^[a-z0-9.-]+\.[a-z]{2,}/i.test(s)) return ("https://" + s).slice(0, 300);
+  return "";
+}
+
+function escapeCsvCell(val) {
+  const s = val == null ? "" : String(val);
+  if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}
+
+export async function onRequestGet(context) {
+  const { request, env } = context;
+  const url = new URL(request.url);
+  const status = (url.searchParams.get("status") || "").trim();
+  const country = (url.searchParams.get("country") || "").trim();
+  const source = (url.searchParams.get("source") || "").trim();
+  const q = (url.searchParams.get("q") || "").trim();
+  const format = (url.searchParams.get("format") || "").trim();
+
+  let sql = `SELECT id, company, contact, email, phone, whatsapp, website, country, language, business_type, source, status, next_follow_at, last_emailed_at, email_count, notes, created_at, updated_at FROM crm_leads WHERE 1=1`;
+  const binds = [];
+
+  if (status && VALID_STATUS.has(status)) {
+    sql += ` AND status = ?`;
+    binds.push(status);
+  }
+  if (country) {
+    sql += ` AND lower(country) = lower(?)`;
+    binds.push(country);
+  }
+  if (source) {
+    sql += ` AND source = ?`;
+    binds.push(source);
+  }
+  if (q) {
+    sql += ` AND (company LIKE ? OR contact LIKE ? OR email LIKE ? OR country LIKE ? OR business_type LIKE ? OR notes LIKE ?)`;
+    const like = `%${q}%`;
+    binds.push(like, like, like, like, like, like);
+  }
+  sql += ` ORDER BY id DESC LIMIT 1000`;
+
+  try {
+    const stmt = env.DB.prepare(sql);
+    const { results } = binds.length ? await stmt.bind(...binds).all() : await stmt.all();
+    const items = results || [];
+
+    if (format === "csv") {
+      const headers = ["ID", "公司名称", "联系人", "邮箱", "电话", "WhatsApp", "官网", "国家", "语言", "业务类型", "来源", "状态", "已发信数", "下次跟进", "备注", "创建时间"];
+      const lines = [headers.map(escapeCsvCell).join(",")];
+      for (const r of items) {
+        lines.push([
+          r.id, r.company, r.contact, r.email, r.phone, r.whatsapp, r.website,
+          r.country, r.language, r.business_type, r.source, r.status,
+          r.email_count, r.next_follow_at, r.notes, r.created_at
+        ].map(escapeCsvCell).join(","));
+      }
+      return new Response("\uFEFF" + lines.join("\r\n"), {
+        status: 200,
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="wildgeese-leads-${new Date().toISOString().slice(0, 10)}.csv"`,
+          "Cache-Control": "no-store"
+        }
+      });
+    }
+
+    // Aggregate summary across all leads
+    const allRes = await env.DB.prepare(
+      `SELECT status, country, next_follow_at FROM crm_leads`
+    ).all();
+    const allRows = allRes.results || [];
+    const today = new Date().toISOString().slice(0, 10);
+    const stats = { total: allRows.length, newCount: 0, emailedCount: 0, repliedCount: 0, dueFollowCount: 0 };
+    const countryMap = {};
+    for (const r of allRows) {
+      if (r.status === "new") stats.newCount += 1;
+      else if (r.status === "emailed") stats.emailedCount += 1;
+      else if (r.status === "replied" || r.status === "qualified" || r.status === "won") stats.repliedCount += 1;
+      if (r.next_follow_at && r.next_follow_at <= today && r.status !== "won" && r.status !== "archived") {
+        stats.dueFollowCount += 1;
+      }
+      if (r.country) {
+        countryMap[r.country] = (countryMap[r.country] || 0) + 1;
+      }
+    }
+    const countries = Object.entries(countryMap)
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, count]) => ({ name, count }));
+
+    return jsonResponse({ ok: true, items, stats, countries });
+  } catch (e) {
+    return jsonResponse({ ok: false, error: "server_error", detail: String(e && e.message || e) }, 500);
+  }
+}
+
+export async function onRequestPost(context) {
+  const { request, env } = context;
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ ok: false, error: "invalid_json" }, 400);
+  }
+
+  // Supports both single lead object and batch { items: [...] } (ideal for Muse & CSV import)
+  const rawList = Array.isArray(body && body.items) ? body.items : [body];
+  if (!rawList.length || rawList.length > 500) {
+    return jsonResponse({ ok: false, error: "invalid_batch_size" }, 400);
+  }
+
+  const defaultSource = cleanStr(body && body.source, 60) || "manual";
+  let inserted = 0;
+  let skipped = 0;
+  const createdIds = [];
+
+  try {
+    for (const raw of rawList) {
+      if (!raw || typeof raw !== "object") { skipped += 1; continue; }
+      const company = cleanStr(raw.company || raw.companyName || raw.name, 200);
+      if (!company) { skipped += 1; continue; }
+
+      const email = normalizeEmail(raw.email);
+      const website = normalizeWebsite(raw.website || raw.sourceUrl || raw.url);
+      const contact = cleanStr(raw.contact || raw.contactName, 120);
+      const phone = cleanStr(raw.phone, 80);
+      const whatsapp = cleanStr(raw.whatsapp, 80);
+      const country = cleanStr(raw.country, 80);
+      const language = inferLanguageFromCountry(country, raw.language || raw.lang);
+      const businessType = cleanStr(raw.business_type || raw.businessType || raw.business, 200);
+      const source = cleanStr(raw.source, 60) || defaultSource;
+      const status = VALID_STATUS.has(raw.status) ? raw.status : "new";
+      const nextFollowAt = cleanStr(raw.next_follow_at || raw.nextFollowAt, 30);
+      const notes = cleanStr(raw.notes || raw.remark, 2000);
+
+      // Deduplicate by email (case-insensitive) or exact website
+      if (email) {
+        const dup = await env.DB.prepare(`SELECT id FROM crm_leads WHERE lower(email) = ? LIMIT 1`).bind(email).first();
+        if (dup) { skipped += 1; continue; }
+      } else if (website) {
+        const dup = await env.DB.prepare(`SELECT id FROM crm_leads WHERE lower(website) = lower(?) LIMIT 1`).bind(website).first();
+        if (dup) { skipped += 1; continue; }
+      }
+
+      const res = await env.DB.prepare(
+        `INSERT INTO crm_leads (company, contact, email, phone, whatsapp, website, country, language, business_type, source, status, next_follow_at, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(company, contact, email, phone, whatsapp, website, country, language, businessType, source, status, nextFollowAt, notes).run();
+
+      inserted += 1;
+      if (res && res.meta && res.meta.last_row_id) createdIds.push(res.meta.last_row_id);
+    }
+
+    return jsonResponse({ ok: true, inserted, skipped, createdIds });
+  } catch (e) {
+    return jsonResponse({ ok: false, error: "server_error", detail: String(e && e.message || e) }, 500);
+  }
+}
+
+export async function onRequestPut(context) {
+  const { request, env } = context;
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ ok: false, error: "invalid_json" }, 400);
+  }
+
+  const id = Number(body && body.id);
+  if (!id || !Number.isInteger(id)) {
+    return jsonResponse({ ok: false, error: "invalid_id" }, 400);
+  }
+
+  const sets = [];
+  const binds = [];
+  const fields = [
+    ["company", (v) => cleanStr(v, 200)],
+    ["contact", (v) => cleanStr(v, 120)],
+    ["email", (v) => normalizeEmail(v)],
+    ["phone", (v) => cleanStr(v, 80)],
+    ["whatsapp", (v) => cleanStr(v, 80)],
+    ["website", (v) => normalizeWebsite(v)],
+    ["country", (v) => cleanStr(v, 80)],
+    ["language", (v) => (VALID_LANG.has(String(v || "").toLowerCase()) ? String(v).toLowerCase() : "en")],
+    ["business_type", (v) => cleanStr(v, 200)],
+    ["status", (v) => (VALID_STATUS.has(String(v || "")) ? String(v) : null)],
+    ["next_follow_at", (v) => cleanStr(v, 30)],
+    ["notes", (v) => cleanStr(v, 2000)]
+  ];
+
+  for (const [col, fn] of fields) {
+    if (body[col] !== undefined) {
+      const val = fn(body[col]);
+      if (col === "status" && val === null) {
+        return jsonResponse({ ok: false, error: "invalid_status" }, 400);
+      }
+      sets.push(`${col} = ?`);
+      binds.push(val);
+    }
+  }
+
+  if (!sets.length) return jsonResponse({ ok: true });
+  sets.push(`updated_at = datetime('now')`);
+  binds.push(id);
+
+  try {
+    await env.DB.prepare(`UPDATE crm_leads SET ${sets.join(", ")} WHERE id = ?`).bind(...binds).run();
+    return jsonResponse({ ok: true });
+  } catch (e) {
+    return jsonResponse({ ok: false, error: "server_error", detail: String(e && e.message || e) }, 500);
+  }
+}
+
+export async function onRequestDelete(context) {
+  const { request, env } = context;
+  const url = new URL(request.url);
+  const id = Number(url.searchParams.get("id"));
+  if (!id || !Number.isInteger(id)) {
+    return jsonResponse({ ok: false, error: "invalid_id" }, 400);
+  }
+  try {
+    await env.DB.prepare(`DELETE FROM crm_leads WHERE id = ?`).bind(id).run();
+    await env.DB.prepare(`DELETE FROM crm_email_logs WHERE lead_id = ?`).bind(id).run();
+    return jsonResponse({ ok: true });
+  } catch (e) {
+    return jsonResponse({ ok: false, error: "server_error", detail: String(e && e.message || e) }, 500);
+  }
+}

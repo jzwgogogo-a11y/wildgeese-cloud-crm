@@ -1,0 +1,20 @@
+# WILD GEESE Cloud CRM（独立仓库）
+
+大雁防护工装（WILD GEESE）独立云端获客与多语言开发信 CRM，与官网 `new-wildgeese-website` 彻底解耦，部署在独立 Cloudflare Pages 项目 `wildgeese-cloud-crm`（推荐绑子域名 `crm.wildgeeseworkwear.com`），共用 D1 数据库 `wg-site-db`（可直接读写 `crm_leads`、`crm_email_logs` 并一键同步官网 `inquiries` 询盘）。
+
+## 核心功能
+- **线索库**：筛选、去重导入（支持 Muse 导出 JSON / CSV）、一键同步官网询盘、导出 CSV。
+- **云端搜客 & 抓邮箱**：官网批量抓 `Contact / Impressum` 邮箱（免 Key）、世界银行公开招标（免 Key）、可选 Serper Google 搜客。
+- **Muse 日常获客对接**：内置标准搜客指令与 Service Token 直推接口 `POST /api/admin/leads`。
+- **多语言精炼开发信**：3 种场景（首封破冰 / 3 天跟进 / 样品与报价）× 8 种语言一键切换 + 中文对照，支持复制/本机邮箱打开 + 记入台账（不含云端自动发信）。
+
+## 首次部署环境变量（在 Cloudflare Pages 后台配置，勿写入代码）
+- `ADMIN_AUTH_SECRET`（至少 32 字节随机字符串）
+- `ADMIN_LOGIN_EMAIL` / `ADMIN_LOGIN_PASSWORD`（与官网后台登录规则一致）
+- 可选：`CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET`（供 Muse 自动化直推线索）
+- 可选：`SERPER_API_KEY`（启用 Google 云端搜客）
+
+## 发布命令
+```bash
+npx wrangler pages deploy public --project-name=wildgeese-cloud-crm --branch=main
+```
