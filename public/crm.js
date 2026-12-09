@@ -1028,6 +1028,35 @@
           </div>
         </div>
         <div class="crm-card" style="max-width:620px;margin-top:14px">
+          <h3>公司发件邮箱（一次性配置，全员共用）</h3>
+          <p class="sub">管理员在这里把每个发件邮箱的应用专用密码填一次，之后任何员工登录后台，点「写开发信 → 直接发送」就能发，不用再去 Gmail 里配发件别名。密码加密保存在服务器上，页面不会显示已填的密码。</p>
+          <div style="display:grid;gap:14px" id="sender-accounts">
+            ${(res.senderAccounts || []).map((a) => `
+            <div style="border:1px solid #e5e7eb;border-radius:8px;padding:12px" data-sender-row="${esc(a.sender_email)}">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
+                <b style="font-size:13px">${esc(a.sender_email)}</b>
+                <span style="font-size:12px;font-weight:600;color:${a.configured ? "#15803d" : "#dc2626"}">${a.configured ? "已配置，可直接发送" : "未配置"}</span>
+              </div>
+              ${a.configured ? `<div style="font-size:12px;color:#6b7280;margin-top:2px">上次配置：${esc((a.updated_at || "").slice(0, 16))}${a.updated_by ? " · " + esc(a.updated_by) : ""}</div>` : ""}
+              <div class="crm-grid-2" style="margin-top:8px">
+                <div>
+                  <label style="font-size:12px;color:#6b7280;font-weight:600">对应 Gmail 账号</label>
+                  <input class="crm-in" data-smtp-user value="${esc(a.smtp_user || "")}" placeholder="xxx@gmail.com" autocomplete="off" />
+                </div>
+                <div>
+                  <label style="font-size:12px;color:#6b7280;font-weight:600">应用专用密码</label>
+                  <input class="crm-in" data-smtp-pass type="password" placeholder="${a.configured ? "已配置，留空不改；填新密码则更新" : "填该 Gmail 账号的应用专用密码（16 位）"}" autocomplete="new-password" />
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;flex-wrap:wrap">
+                <input class="crm-in" data-test-to style="width:220px" placeholder="测试收件邮箱" value="info@wildgeeseworkwear.com" />
+                <button type="button" class="crm-btn" data-test-send ${a.configured ? "" : "disabled"}>发测试邮件</button>
+                <button type="button" class="crm-btn primary" data-save-cred>保存此邮箱配置</button>
+              </div>
+            </div>`).join("")}
+          </div>
+        </div>
+        <div class="crm-card" style="max-width:620px;margin-top:14px">
           <h3>开发信模板（可编辑，留空用默认）</h3>
           <p class="sub">按场景 × 语种保存你自己的话术，写开发信时按每个客户的信息自动替换，每封不一样。点下面占位符可插入正文；字段为空时自动省略，不会留空白。清空保存即恢复默认模板（默认模板已带个性化开场句）。</p>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px" id="tpl-placeholders">
@@ -1137,6 +1166,40 @@
         } catch (e) {
           toast("保存失败：" + e.message, true);
         }
+      });
+      container.querySelectorAll("[data-sender-row]").forEach((row) => {
+        const senderEmail = row.dataset.senderRow;
+        row.querySelector("[data-save-cred]").addEventListener("click", async () => {
+          const pass = row.querySelector("[data-smtp-pass]").value.trim();
+          if (!pass) { toast("先填应用专用密码再保存（已配置的留空表示不改）", true); return; }
+          try {
+            await apiJson("/api/admin/crm-settings", {
+              method: "PUT", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ senderCredential: {
+                sender_email: senderEmail,
+                smtp_user: row.querySelector("[data-smtp-user]").value.trim(),
+                password: pass
+              } })
+            });
+            row.querySelector("[data-smtp-pass]").value = "";
+            toast(`${senderEmail} 已配置好，员工登录后台即可直接发送`);
+            renderSettingsTab(container);
+          } catch (e) { toast("保存失败：" + e.message, true); }
+        });
+        const testBtn = row.querySelector("[data-test-send]");
+        if (testBtn) testBtn.addEventListener("click", async () => {
+          const to = row.querySelector("[data-test-to]").value.trim();
+          if (!to) { toast("先填测试收件邮箱", true); return; }
+          testBtn.disabled = true; testBtn.textContent = "发送中…";
+          try {
+            await apiJson("/api/admin/crm-settings", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "test_send", sender_email: senderEmail, to })
+            });
+            toast(`测试邮件已从 ${senderEmail} 发到 ${to}，去收件箱确认一下`);
+          } catch (e) { toast("测试发送失败：" + e.message, true); }
+          testBtn.disabled = false; testBtn.textContent = "发测试邮件";
+        });
       });
     } catch (e) {
       container.innerHTML = `<div class="crm-card"><p class="sub" style="color:#dc2626">加载失败：${esc(e.message)}</p></div>`;
@@ -1376,17 +1439,18 @@
     const fetchDraft = async (lang, stage) => {
       const targetLang = lang || crmState.draftLang;
       const targetStage = stage || crmState.draftStage;
-      const [draftRes, histRes] = await Promise.all([
+      const [draftRes, histRes, settingsRes] = await Promise.all([
         apiJson("/api/admin/leads-outreach", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action: "draft", leadId: lead.id, language: targetLang, stage: targetStage })
         }),
-        apiJson(`/api/admin/leads-outreach?leadId=${lead.id}`)
+        apiJson(`/api/admin/leads-outreach?leadId=${lead.id}`),
+        apiJson("/api/admin/crm-settings").catch(() => ({}))
       ]);
       crmState.draftLang = draftRes.draft.lang;
       crmState.draftStage = draftRes.draft.stage || targetStage;
-      renderOutreachModal(lead, draftRes.draft, histRes.logs || [], histRes.fromEmail || "info@wildgeeseworkwear.com", fetchDraft);
+      renderOutreachModal(lead, draftRes.draft, histRes.logs || [], histRes.fromEmail || "info@wildgeeseworkwear.com", fetchDraft, settingsRes.senderAccounts || []);
     };
 
     try {
@@ -1403,7 +1467,7 @@
     sample: "样品与报价推进"
   };
 
-  function renderOutreachModal(lead, draft, logs, fromEmail, onSwitchDraft) {
+  function renderOutreachModal(lead, draft, logs, fromEmail, onSwitchDraft, senderAccounts) {
     const modalRoot = document.getElementById("crm-modal-root");
     const stageBtns = Object.entries(STAGE_LABEL)
       .map(([code, label]) => `<button type="button" class="crm-lang-btn ${(draft.stage || "intro") === code ? "on" : ""}" data-switch-stage="${code}">${label}</button>`)
@@ -1426,11 +1490,18 @@
           <div style="display:flex;justify-content:space-between;align-items:center">
             <div>
               <h3 style="margin:0">多语言开发信 · ${esc(lead.company)}</h3>
-              <div style="font-size:12px;color:#6b7280;margin-top:2px">发件身份：${esc(fromEmail)} · 发送后点击「记入台账」，系统将自动安排 <b>${nextDaysHint} 天后</b>跟进</div>
+              <div style="font-size:12px;color:#6b7280;margin-top:2px">发送后系统将自动安排 <b>${nextDaysHint} 天后</b>跟进</div>
             </div>
             <button type="button" class="crm-btn" id="out-close">关闭</button>
           </div>
 
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 2px">
+            <span style="font-size:12px;color:#6b7280">发件邮箱：</span>
+            <select class="crm-in" id="out-from" style="width:auto">
+              ${(senderAccounts && senderAccounts.length ? senderAccounts : [{ sender_email: fromEmail, configured: false }]).map((a) => `<option value="${esc(a.sender_email)}" ${a.sender_email === ((senderAccounts || []).find((x) => x.configured && x.sender_email === "info@wildgeeseworkwear.com") ? "info@wildgeeseworkwear.com" : ((senderAccounts || []).find((x) => x.configured) || {}).sender_email || fromEmail) ? "selected" : ""}>${esc(a.sender_email)}${a.configured ? "" : "（未在后台配置密码）"}</option>`).join("")}
+            </select>
+            <span style="font-size:12px;color:#6b7280">选已配置的即可点「直接发送」，不用打开 Gmail</span>
+          </div>
           <div class="crm-lang-bar" style="margin-bottom:6px">
             <span style="font-size:12px;color:#6b7280;align-self:center">场景切入：</span>
             ${stageBtns}
@@ -1459,7 +1530,8 @@
             <button type="button" class="crm-btn" id="out-mailto">用本机邮箱打开</button>
             <button type="button" class="crm-btn" id="out-mark-replied">客户已回复</button>
             <button type="button" class="crm-btn" id="out-mark-bounced">退信</button>
-            <button type="button" class="crm-btn primary" id="out-mark-sent">已发完 · 记入台账</button>
+            <button type="button" class="crm-btn" id="out-mark-sent">已用其他方式发完 · 记入台账</button>
+            <button type="button" class="crm-btn primary" id="out-send-direct">直接发送</button>
           </div>
           ${logsHtml}
         </div>
@@ -1499,6 +1571,40 @@
     };
     document.getElementById("out-mark-replied").onclick = () => markStatus("replied", "已标记为已回复，后续跟进节奏已停止");
     document.getElementById("out-mark-bounced").onclick = () => { if (confirm("确认标记为退信无效？")) markStatus("bounced", "已标记为退信无效"); };
+    document.getElementById("out-send-direct").onclick = async () => {
+      const btn = document.getElementById("out-send-direct");
+      const fromSel = document.getElementById("out-from");
+      const fromEmailSel = fromSel ? fromSel.value : fromEmail;
+      const acct = (senderAccounts || []).find((a) => a.sender_email === fromEmailSel);
+      if (!acct || !acct.configured) {
+        toast(`发件邮箱 ${fromEmailSel} 还没在后台配置密码，先到「发信邮箱与签名」页一次性填好，或改用「用本机邮箱打开」`, true);
+        return;
+      }
+      const to = document.getElementById("out-to").value.trim();
+      if (!confirm(`确认用 ${fromEmailSel} 直接发送给 ${to}？`)) return;
+      btn.disabled = true; btn.textContent = "发送中…";
+      try {
+        const res = await apiJson("/api/admin/leads-outreach", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "send",
+            leadId: lead.id,
+            language: draft.lang, stage: draft.stage || "intro",
+            fromEmail: fromEmailSel,
+            to,
+            subject: document.getElementById("out-subj").value.trim(),
+            body: document.getElementById("out-body").value.trim()
+          })
+        });
+        toast(`已从 ${res.from} 发出，${res.followDays || nextDaysHint} 天后（${res.nextFollow}）提醒跟进`);
+        close();
+        loadLeads();
+      } catch (e) {
+        toast("发送失败：" + e.message, true);
+        btn.disabled = false; btn.textContent = "直接发送";
+      }
+    };
     document.getElementById("out-mark-sent").onclick = async () => {
       try {
         const res = await apiJson("/api/admin/leads-outreach", {

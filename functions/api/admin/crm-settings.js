@@ -1,6 +1,7 @@
 import { jsonResponse } from "../_utils.js";
 import { CRM_USERS } from "../_auth.js";
 import { ensureColumns } from "../_schema.js";
+import { listSenderAccounts, saveSenderCredential, deleteSenderCredential, sendViaSmtp } from "../_smtp.js";
 const TPL_EXTRA=[["crm_user_settings","templates_json","TEXT DEFAULT '{}'"]];
 
 // 公司统一发件邮箱：开发信默认从 info@ 发出，作为独立选项出现在发件邮箱选择里；
@@ -68,7 +69,13 @@ export async function onRequestGet(context) {
   if (!senders.some((x) => x.sender_email === INFO_SENDER.sender_email)) {
     senders.unshift({ ...INFO_SENDER, is_default: true });
   }
-  return jsonResponse({ ok: true, user: currentUser, settings, senders });
+  // 公司发件邮箱一次性配置状态（已配置/未配置，不含任何密码信息）
+  let senderAccounts = [];
+  try { senderAccounts = await listSenderAccounts(env); } catch {}
+  // 搜客发件选项标注哪些已可在后台直接发送
+  const configuredSet = new Set(senderAccounts.filter((a) => a.configured).map((a) => a.sender_email));
+  for (const x of senders) x.direct_send = configuredSet.has(x.sender_email);
+  return jsonResponse({ ok: true, user: currentUser, settings, senders, senderAccounts });
 }
 
 export async function onRequestPut(context) {
@@ -79,6 +86,26 @@ export async function onRequestPut(context) {
     body = await request.json();
   } catch {
     return jsonResponse({ ok: false, error: "invalid_json" }, 400);
+  }
+
+  // 公司发件邮箱凭据一次性配置（管理员填一次，全员共用；密码加密存服务端，永不回显）
+  if (body.senderCredential && typeof body.senderCredential === "object") {
+    try {
+      if (body.senderCredential.clear) {
+        await deleteSenderCredential(env, body.senderCredential.sender_email);
+      } else {
+        await saveSenderCredential(env, {
+          senderEmail: body.senderCredential.sender_email,
+          smtpUser: body.senderCredential.smtp_user,
+          password: body.senderCredential.password,
+          operator: currentUser.name
+        });
+      }
+      const senderAccounts = await listSenderAccounts(env);
+      return jsonResponse({ ok: true, senderAccounts });
+    } catch (e) {
+      return jsonResponse({ ok: false, error: "credential_error", message: String(e && e.message || e) }, 400);
+    }
   }
 
   const senderEmail = String(body.sender_email ?? "").trim().toLowerCase().slice(0, 180);
@@ -122,5 +149,36 @@ export async function onRequestPut(context) {
     return jsonResponse({ ok: true, settings });
   } catch (e) {
     return jsonResponse({ ok: false, error: "server_error", message: String(e && e.message || e) }, 500);
+  }
+}
+
+// 发送测试邮件：验证某个公司发件邮箱的后台直发是否可用
+export async function onRequestPost(context) {
+  const { request, env } = context;
+  let body;
+  try { body = await request.json(); } catch {
+    return jsonResponse({ ok: false, error: "invalid_json" }, 400);
+  }
+  if (body.action !== "test_send") {
+    return jsonResponse({ ok: false, error: "unknown_action" }, 400);
+  }
+  const fromEmail = normalizeSenderEmail(body.sender_email || INFO_SENDER.sender_email);
+  const to = String(body.to || "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+    return jsonResponse({ ok: false, error: "invalid_to_email", message: "测试收件邮箱格式不正确" }, 400);
+  }
+  const accounts = await listSenderAccounts(env).catch(() => []);
+  const acct = accounts.find((a) => a.sender_email === fromEmail);
+  try {
+    await sendViaSmtp(env, {
+      fromEmail,
+      fromName: (acct && acct.sender_name) || "WILD GEESE",
+      to,
+      subject: "WILD GEESE 后台发信测试",
+      body: `这是一封测试邮件，由 WILD GEESE CRM 后台直接通过 ${fromEmail} 发出。\n收到说明该发件邮箱已在后台配好，员工登录后台即可直接发开发信。`
+    });
+    return jsonResponse({ ok: true, from: fromEmail, to });
+  } catch (e) {
+    return jsonResponse({ ok: false, error: "send_failed", message: String(e && e.message || e) }, 502);
   }
 }

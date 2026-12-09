@@ -2,6 +2,7 @@ import { jsonResponse } from "../_utils.js";
 import { inferLanguageFromCountry } from "./leads.js";
 import { getUserMailSettings } from "./crm-settings.js";
 import { ensureColumns } from "../_schema.js";
+import { sendViaSmtp, listSenderAccounts, normalizeEmail } from "../_smtp.js";
 
 function buildSignature(settings) {
   const name = (settings && settings.sender_name) || "WILD GEESE Workwear";
@@ -625,6 +626,45 @@ export async function onRequestPost(context) {
        next_follow_at = ?, updated_at = datetime('now') WHERE id = ?`
     ).bind(lang, nextFollow, leadId).run();
     return jsonResponse({ ok: true, mode: "manual_logged", nextFollow, followDays });
+  }
+
+  if (action === "send") {
+    // 后台直接发送：用管理员一次性配好的公司发件邮箱由服务端发出，
+    // 员工不用再去 Gmail 配别名。成功后才记台账并更新线索状态，失败不改状态。
+    const toEmail = String(body.to || lead.email || "").trim().toLowerCase();
+    const subject = String(body.subject || "").trim().slice(0, 200);
+    const emailBody = String(body.body || "").trim().slice(0, 8000);
+    const fromAddr = normalizeEmail(body.fromEmail || userSettings.sender_email || "info@wildgeeseworkwear.com");
+    if (!toEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) {
+      return jsonResponse({ ok: false, error: "invalid_to_email", message: "收件邮箱格式不正确" }, 400);
+    }
+    if (!subject || !emailBody) {
+      return jsonResponse({ ok: false, error: "subject_and_body_required", message: "主题和正文不能为空" }, 400);
+    }
+    const accounts = await listSenderAccounts(env).catch(() => []);
+    const acct = accounts.find((a) => a.sender_email === fromAddr);
+    const fromName = (acct && acct.sender_name) ||
+      (fromAddr === normalizeEmail(userSettings.sender_email) ? userSettings.sender_name : "WILD GEESE");
+    try {
+      await sendViaSmtp(env, { fromEmail: fromAddr, fromName, to: toEmail, subject, body: emailBody });
+    } catch (e) {
+      return jsonResponse({ ok: false, error: "send_failed", message: String(e && e.message || e) }, 502);
+    }
+    const operator = (context.data && context.data.user && context.data.user.name) || "蒋子文";
+    const prevCount = Number(lead.email_count || 0);
+    const followDays = prevCount === 0 ? 3 : prevCount === 1 ? 7 : 14;
+    const nextFollow = new Date(Date.now() + followDays * 86400 * 1000).toISOString().slice(0, 10);
+    await ensureColumns(env, [["crm_email_logs","stage","TEXT DEFAULT ''"]]);
+    await env.DB.prepare(
+      `INSERT INTO crm_email_logs (lead_id, to_email, from_email, language, subject, body, status, operator, stage)
+       VALUES (?, ?, ?, ?, ?, ?, 'sent', ?, ?)`
+    ).bind(leadId, toEmail, fromAddr, lang, subject, emailBody, operator, stage).run();
+    await env.DB.prepare(
+      `UPDATE crm_leads SET status = CASE WHEN status = 'new' THEN 'emailed' ELSE status END,
+       language = ?, email_count = email_count + 1, last_emailed_at = datetime('now'),
+       next_follow_at = ?, updated_at = datetime('now') WHERE id = ?`
+    ).bind(lang, nextFollow, leadId).run();
+    return jsonResponse({ ok: true, mode: "direct_sent", from: fromAddr, to: toEmail, nextFollow, followDays });
   }
 
   return jsonResponse({ ok: false, error: "unknown_action" }, 400);
