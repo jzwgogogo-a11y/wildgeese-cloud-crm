@@ -12,6 +12,12 @@ export const INFO_SENDER = {
   sender_name: "WILD GEESE"
 };
 
+// sales 发件地址以带 mail 子域名的为准；数据库里若还存着旧地址，读出/保存时自动更正。
+export function normalizeSenderEmail(email) {
+  const e = String(email || "").trim().toLowerCase();
+  return e === "sales@wildgeeseworkwear.com" ? "sales@mail.wildgeeseworkwear.com" : e;
+}
+
 const DEFAULTS = {
   sender_email: "info@wildgeeseworkwear.com",
   sender_name: "Wild Geese Workwear",
@@ -28,7 +34,7 @@ export async function getUserMailSettings(env, userId) {
     if (row) {
       return {
         user_id: userId,
-        sender_email: row.sender_email || DEFAULTS.sender_email,
+        sender_email: normalizeSenderEmail(row.sender_email) || DEFAULTS.sender_email,
         sender_name: row.sender_name || DEFAULTS.sender_name,
         whatsapp: row.whatsapp || DEFAULTS.whatsapp,
         phone: row.phone || DEFAULTS.phone,
@@ -86,7 +92,7 @@ export async function onRequestPut(context) {
 
   await ensureColumns(env, TPL_EXTRA);
   const cur = await getUserMailSettings(env, currentUser.id);
-  const effEmail = senderEmail || cur.sender_email;
+  const effEmail = normalizeSenderEmail(senderEmail || cur.sender_email);
   const effName = body.sender_name ? senderName : cur.sender_name;
   const effWa = body.whatsapp !== undefined ? whatsapp : cur.whatsapp;
   const effPhone = body.phone !== undefined ? phone : cur.phone;
