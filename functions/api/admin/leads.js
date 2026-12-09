@@ -1,40 +1,205 @@
 import { jsonResponse } from "../_utils.js";
 import { CRM_USERS, resolveCrmUser } from "../_auth.js";
 
-const VALID_STATUS = new Set(["new", "emailed", "replied", "qualified", "won", "archived"]);
+const VALID_STATUS = new Set(["new", "emailed", "replied", "qualified", "won", "bounced", "archived"]);
 const VALID_LANG = new Set(["en", "de", "fr", "es", "pt", "ru", "ar", "zh"]);
 const VALID_OWNERS = new Set(CRM_USERS.map((u) => u.name));
-const FREE_MAIL_RE = /@(gmail|yahoo|hotmail|outlook|live|qq|163|126|icloud|aol|protonmail|mail)\./i;
-const HIGH_VALUE_MARKET_RE = /germany|france|uk|united kingdom|usa|united states|canada|australia|netherlands|switzerland|austria|sweden|norway|denmark|belgium|spain|italy|qatar|uae|emirates|saudi|singapore|kuwait|oman|德|法|英|美|澳|欧|卡塔尔|沙特|阿联酋/i;
+const VALID_CHANNELS = new Set(["google", "expo", "maps", "tender", "customs", "linkedin", "inquiry", "migration", "manual", ""]);
 
-function evaluateLeadQuality(row) {
+const FREE_MAIL_RE = /@(gmail|yahoo|hotmail|outlook|live|qq|163|126|icloud|aol|protonmail|mail|gmx|web)\./i;
+const PROCUREMENT_PREFIX_RE = /^(purchasing|procurement|buyer|buying|einkauf|sourcing|supply|supplychain|product|merchandising|orders|order|import|ek|achats|compras)@/i;
+const GENERIC_PREFIX_RE = /^(info|sales|contact|kontakt|office|admin|service|hello|support|marketing|enquiries|enquiry|inquiry|mail|general|team|export|vertrieb|verkauf|bonjour|hola|ciao|post|reception|hr|jobs|billing|accounts)@/i;
+
+const DECISION_TITLE_RE = /(ceo|owner|founder|co-founder|president|director|managing director|\bmd\b|geschäftsführer|geschaeftsfuehrer|inhaber|prokurist|partner|\bvp\b|head of|purchasing|procurement|buyer|einkauf|einkaufsleiter|sourcing|supply chain|product manager|category manager|merchandising|import manager|general manager|gm|采购|老板|总经理|总监|负责人)/i;
+const CORE_PRODUCT_RE = /(20471|ansi\s*107|hi-?vis|high[\s-]?vis|warnschutz|en\s*343|rainwear|waterproof|fr\s|flame|fire[\s-]?retardant|1149|13034|workwear|ppe|arbeitsschutz|schutzbekleidung|safety|protective|epi|epp|反光|雨衣|阻燃|防静电|防化|劳保|工装|防护)/i;
+const PRIVATE_LABEL_RE = /(private[\s-]?label|own[\s-]?brand|eigenmarke|oem|odm|manufacturer|brand owner|自有品牌|贴牌|定制品牌)/i;
+const B2B_CHANNEL_RE = /(distributor|importer|wholesaler|wholesale|tender|procurement|supplier|fachhandel|großhandel|grosshandel|händler|haendler|b2b|经销|进口|批发|中标|招标|贸易商)/i;
+const HIGH_VALUE_MARKET_RE = /germany|deutschland|france|uk|united kingdom|usa|united states|canada|australia|new zealand|netherlands|switzerland|austria|sweden|norway|denmark|finland|belgium|spain|italy|poland|qatar|uae|emirates|saudi|singapore|kuwait|oman|japan|德|法|英|美|澳|欧|瑞士|奥地利|荷兰|北欧|卡塔尔|沙特|阿联酋|新加坡/i;
+
+function normalizeChannel(val, source) {
+  const s = String(val || "").trim().toLowerCase();
+  if (VALID_CHANNELS.has(s) && s) return s;
+  if (/google.*map|maps|地图/.test(s)) return "maps";
+  if (/expo|exhibition|fair|a\+a|nsc|intersec|展会/.test(s)) return "expo";
+  if (/tender|gov|world.?bank|招标|中标/.test(s)) return "tender";
+  if (/customs|import|企业库|海关/.test(s)) return "customs";
+  if (/linkedin|决策人/.test(s)) return "linkedin";
+  if (/google|搜客/.test(s)) return "google";
+  if (source === "website_inquiry") return "inquiry";
+  if (source === "goodjob_migration") return "migration";
+  return "";
+}
+
+function inferTags(row) {
+  const explicit = String(row.product_tags || "").trim();
+  if (explicit) return explicit;
+  const raw = `${row.business_type || ""} ${row.notes || ""}`.toLowerCase();
+  const tags = [];
+  if (/20471|hi-?vis|high[\s-]?vis|warnschutz|反光/.test(raw)) tags.push("反光服");
+  if (/343|rain|waterproof|regen|雨衣|防水/.test(raw)) tags.push("防水雨衣");
+  if (/\bfr\b|flame|阻燃|1149|13034|防静电|防化/.test(raw)) tags.push("阻燃/特种");
+  if (PRIVATE_LABEL_RE.test(raw)) tags.push("OEM贴牌");
+  if (/tender|招标|中标/.test(raw)) tags.push("招标项目");
+  return tags.join(",");
+}
+
+/**
+ * 外贸 B2B 科学评分模型（0–100 分）：
+ * - 静态画像最高 80 分（冷线索天花板 80 分，绝不虚高至 100）：
+ *   1. 联系可达性（25 分）：个人企业直达邮箱 18 / 采购部门邮箱 14 / 企业泛邮箱 8 / 免费邮箱 3 + 电话/WhatsApp 7
+ *   2. 决策人明确度（20 分）：姓名+决策职级 20 / 仅有姓名 12 / 无 0
+ *   3. 业务与产品匹配（25 分）：核心劳保品类 12 + OEM/贴牌 8 + B2B 渠道身份 5
+ *   4. 市场与企业背书（10 分）：高客单/强认证市场 5 + 官网/渠道背书 5
+ * - 动态互动加分最高 20 分：
+ *   已发信无退信 +2 / 已回复 +10 / 高意向推进 +18 / 已成交 +20
+ */
+export function evaluateLeadQuality(row) {
+  const status = String(row.status || "new").trim();
+  const isBounced = status === "bounced";
   const email = String(row.email || "").trim().toLowerCase();
-  const isCorpEmail = Boolean(email) && !FREE_MAIL_RE.test(email);
+  const isFreeMail = Boolean(email) && FREE_MAIL_RE.test(email);
+  const isCorpEmail = Boolean(email) && !isFreeMail;
+  const isProcurementEmail = isCorpEmail && PROCUREMENT_PREFIX_RE.test(email);
+  const isGenericEmail = isCorpEmail && !isProcurementEmail && GENERIC_PREFIX_RE.test(email);
+  const isDirectEmail = isCorpEmail && !isProcurementEmail && !isGenericEmail;
+
+  const hasPhoneOrWa = Boolean(String(row.phone || "").trim() || String(row.whatsapp || "").trim());
+
   const contact = String(row.contact || "").trim();
   const hasContact = Boolean(contact) && !/^(待维护|fax|phone|admin|info|sales|team|-|—)$/i.test(contact);
-  const biz = `${row.business_type || ""} ${row.notes || ""}`;
-  const isCoreBiz = /distributor|importer|wholesaler|private label|own-brand|oem|odm|workwear|ppe|safety|劳保|工装|经销|进口|贴牌|自有品牌/i.test(biz);
-  const isPrivateLabel = /private label|own-brand|oem|odm|manufacturer|自有品牌|贴牌/i.test(biz);
+  const titleText = `${row.contact_title || ""} ${contact} ${row.notes || ""}`;
+  const hasDecisionTitle = hasContact && DECISION_TITLE_RE.test(titleText);
+
+  const bizText = `${row.business_type || ""} ${row.product_tags || ""} ${row.notes || ""}`;
+  const isCoreProduct = CORE_PRODUCT_RE.test(bizText);
+  const isPrivateLabel = PRIVATE_LABEL_RE.test(bizText);
+  const isB2BChannel = B2B_CHANNEL_RE.test(bizText);
+
   const hasWebsite = Boolean(String(row.website || "").trim());
+  const channel = normalizeChannel(row.muse_channel, row.source);
+  const hasChannelProof = ["expo", "tender", "customs", "inquiry"].includes(channel);
   const isHighMarket = HIGH_VALUE_MARKET_RE.test(String(row.country || ""));
 
-  let score = 0;
-  if (isCorpEmail) score += 30;
-  else if (email) score += 10;
-  if (hasContact) score += 25;
-  if (isCoreBiz) score += 25;
-  if (hasWebsite) score += 10;
-  if (isHighMarket) score += 10;
+  // 1. 联系可达性 (25)
+  let emailPts = 0;
+  let emailLabel = "缺邮箱";
+  if (isBounced) {
+    emailPts = 0;
+    emailLabel = "邮箱退信/无效";
+  } else if (isDirectEmail) {
+    emailPts = 18;
+    emailLabel = "个人企业直达邮箱";
+  } else if (isProcurementEmail) {
+    emailPts = 14;
+    emailLabel = "采购/部门邮箱";
+  } else if (isGenericEmail) {
+    emailPts = 8;
+    emailLabel = "企业泛邮箱（可补决策人）";
+  } else if (email) {
+    emailPts = 3;
+    emailLabel = "免费邮箱";
+  }
+  const directContactPts = hasPhoneOrWa ? 7 : 0;
+  const reachPts = emailPts + directContactPts;
 
-  const autoGrade = score >= 75 ? "A" : score >= 50 ? "B" : "C";
+  // 2. 决策人明确度 (20)
+  let decisionPts = 0;
+  let decisionLabel = "缺少决策人";
+  if (hasDecisionTitle) {
+    decisionPts = 20;
+    decisionLabel = "明确决策人及职级";
+  } else if (hasContact) {
+    decisionPts = 12;
+    decisionLabel = "有联系人姓名（待补职级）";
+  }
+
+  // 3. 业务与产品匹配 (25)
+  const prodPts = isCoreProduct ? 12 : 0;
+  const plPts = isPrivateLabel ? 8 : 0;
+  const chBizPts = isB2BChannel ? 5 : 0;
+  const bizPts = prodPts + plPts + chBizPts;
+
+  // 4. 市场与企业背书 (10)
+  const marketPts = isHighMarket ? 5 : 0;
+  const webProofPts = (hasWebsite || hasChannelProof) ? 5 : 0;
+  const backPts = marketPts + webProofPts;
+
+  const staticScore = reachPts + decisionPts + bizPts + backPts;
+
+  // 5. 动态互动加分 (20)
+  let engagePts = 0;
+  let engageLabel = "冷线索（尚未互动）";
+  if (status === "won") {
+    engagePts = 20;
+    engageLabel = "已成交客户";
+  } else if (status === "qualified") {
+    engagePts = 18;
+    engageLabel = "高意向（样衣/报价推进）";
+  } else if (status === "replied") {
+    engagePts = 10;
+    engageLabel = "客户已回复";
+  } else if (!isBounced && (status === "emailed" || Number(row.email_count || 0) > 0)) {
+    engagePts = 2;
+    engageLabel = "已发信无退信";
+  } else if (isBounced) {
+    engagePts = 0;
+    engageLabel = "退信降权";
+  }
+
+  const score = Math.min(100, staticScore + engagePts);
+  const autoGrade = isBounced ? "C" : (score >= 85 ? "S" : score >= 65 ? "A" : score >= 45 ? "B" : "C");
   const manual = String(row.quality_grade || "").trim().toUpperCase();
-  const grade = ["A", "B", "C"].includes(manual) ? manual : autoGrade;
+  const grade = ["S", "A", "B", "C"].includes(manual) ? manual : autoGrade;
+
+  const breakdown = [
+    {
+      dim: "联系可达性",
+      pts: reachPts,
+      max: 25,
+      detail: `${emailLabel} (+${emailPts})${hasPhoneOrWa ? "，含电话/WhatsApp (+7)" : "，缺电话/WhatsApp (+0)"}`
+    },
+    {
+      dim: "决策人明确度",
+      pts: decisionPts,
+      max: 20,
+      detail: `${decisionLabel} (+${decisionPts})`
+    },
+    {
+      dim: "业务与产品匹配",
+      pts: bizPts,
+      max: 25,
+      detail: [
+        isCoreProduct ? "核心劳保品 (+12)" : "未标核心品 (+0)",
+        isPrivateLabel ? "OEM/贴牌 (+8)" : "非贴牌/未标 (+0)",
+        isB2BChannel ? "B2B渠道商 (+5)" : "渠道身份待核 (+0)"
+      ].join(" · ")
+    },
+    {
+      dim: "市场与企业背书",
+      pts: backPts,
+      max: 10,
+      detail: `${isHighMarket ? "高价值市场 (+5)" : "常规市场 (+0)"} · ${(hasWebsite || hasChannelProof) ? "有官网/展会背书 (+5)" : "无官网 (+0)"}`
+    },
+    {
+      dim: "动态互动加分",
+      pts: engagePts,
+      max: 20,
+      detail: `${engageLabel} (+${engagePts})`
+    }
+  ];
+
   return {
     ...row,
+    muse_channel: channel,
+    product_tags: inferTags(row),
     quality_score: score,
+    static_score: staticScore,
+    engage_score: engagePts,
     quality_grade: grade,
     quality_manual: manual,
+    score_breakdown: breakdown,
     is_corp_email: isCorpEmail,
+    is_direct_email: isDirectEmail || isProcurementEmail,
     has_contact: hasContact,
     is_private_label: isPrivateLabel
   };
@@ -72,6 +237,14 @@ function normalizeWebsite(val) {
   return "";
 }
 
+function extractHost(urlStr) {
+  try {
+    return new URL(urlStr).hostname.replace(/^www\./i, "").toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
 function escapeCsvCell(val) {
   const s = val == null ? "" : String(val);
   if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
@@ -84,17 +257,21 @@ export async function onRequestGet(context) {
   const status = (url.searchParams.get("status") || "").trim();
   const country = (url.searchParams.get("country") || "").trim();
   const source = (url.searchParams.get("source") || "").trim();
+  const channel = (url.searchParams.get("channel") || "").trim().toLowerCase();
   const owner = (url.searchParams.get("owner") || "").trim();
   const quality = (url.searchParams.get("quality") || "").trim().toUpperCase();
   const corpEmailOnly = url.searchParams.get("corpEmail") === "1";
+  const directEmailOnly = url.searchParams.get("directEmail") === "1";
   const hasContactOnly = url.searchParams.get("hasContact") === "1";
   const privateLabelOnly = url.searchParams.get("privateLabel") === "1";
+  const dueOnly = url.searchParams.get("dueOnly") === "1";
   const sort = (url.searchParams.get("sort") || "quality").trim();
   const q = (url.searchParams.get("q") || "").trim();
   const format = (url.searchParams.get("format") || "").trim();
   const currentUser = (context.data && context.data.user) || CRM_USERS[0];
+  const today = new Date().toISOString().slice(0, 10);
 
-  let sql = `SELECT id, company, contact, email, phone, whatsapp, website, country, language, business_type, source, owner, status, quality_grade, next_follow_at, last_emailed_at, email_count, notes, created_at, updated_at FROM crm_leads WHERE 1=1`;
+  let sql = `SELECT id, company, contact, contact_title, email, phone, whatsapp, website, country, language, business_type, product_tags, source, muse_channel, owner, status, quality_grade, next_follow_at, last_emailed_at, email_count, notes, created_at, updated_at FROM crm_leads WHERE 1=1`;
   const binds = [];
 
   if (status && VALID_STATUS.has(status)) {
@@ -114,9 +291,9 @@ export async function onRequestGet(context) {
     binds.push(owner);
   }
   if (q) {
-    sql += ` AND (company LIKE ? OR contact LIKE ? OR email LIKE ? OR country LIKE ? OR business_type LIKE ? OR notes LIKE ?)`;
+    sql += ` AND (company LIKE ? OR contact LIKE ? OR contact_title LIKE ? OR email LIKE ? OR country LIKE ? OR business_type LIKE ? OR product_tags LIKE ? OR notes LIKE ?)`;
     const like = `%${q}%`;
-    binds.push(like, like, like, like, like, like);
+    binds.push(like, like, like, like, like, like, like, like);
   }
   sql += ` ORDER BY id DESC LIMIT 1000`;
 
@@ -125,24 +302,42 @@ export async function onRequestGet(context) {
     const { results } = binds.length ? await stmt.bind(...binds).all() : await stmt.all();
     let items = (results || []).map(evaluateLeadQuality);
 
-    if (["A", "B", "C"].includes(quality)) {
+    if (quality === "SA") {
+      items = items.filter((it) => it.quality_grade === "S" || it.quality_grade === "A");
+    } else if (["S", "A", "B", "C"].includes(quality)) {
       items = items.filter((it) => it.quality_grade === quality);
     }
+    if (channel) items = items.filter((it) => it.muse_channel === channel);
     if (corpEmailOnly) items = items.filter((it) => it.is_corp_email);
+    if (directEmailOnly) items = items.filter((it) => it.is_direct_email);
     if (hasContactOnly) items = items.filter((it) => it.has_contact);
     if (privateLabelOnly) items = items.filter((it) => it.is_private_label);
+    if (dueOnly) {
+      items = items.filter((it) => it.next_follow_at && it.next_follow_at <= today && !["won", "archived", "bounced"].includes(it.status));
+    }
 
     if (sort === "quality") {
       items.sort((a, b) => (b.quality_score - a.quality_score) || (b.id - a.id));
+    } else if (sort === "urgent") {
+      items.sort((a, b) => {
+        const aDue = a.next_follow_at && a.next_follow_at <= today && !["won", "archived", "bounced"].includes(a.status) ? 1 : 0;
+        const bDue = b.next_follow_at && b.next_follow_at <= today && !["won", "archived", "bounced"].includes(b.status) ? 1 : 0;
+        if (bDue !== aDue) return bDue - aDue;
+        if (a.next_follow_at && b.next_follow_at && a.next_follow_at !== b.next_follow_at) {
+          return a.next_follow_at < b.next_follow_at ? -1 : 1;
+        }
+        return (b.quality_score - a.quality_score) || (b.id - a.id);
+      });
     }
 
     if (format === "csv") {
-      const headers = ["ID", "公司名称", "联系人", "邮箱", "电话", "WhatsApp", "官网", "国家", "语言", "业务类型", "来源", "负责人", "状态", "已发信数", "下次跟进", "备注", "创建时间"];
+      const headers = ["ID", "公司名称", "联系人", "职位", "邮箱", "电话", "WhatsApp", "官网", "国家", "语言", "业务类型", "品类标签", "来源", "获客途径", "负责人", "等级", "综合分", "状态", "已发信数", "下次跟进", "备注", "创建时间"];
       const lines = [headers.map(escapeCsvCell).join(",")];
       for (const r of items) {
         lines.push([
-          r.id, r.company, r.contact, r.email, r.phone, r.whatsapp, r.website,
-          r.country, r.language, r.business_type, r.source, r.owner || "蒋子文", r.status,
+          r.id, r.company, r.contact, r.contact_title || "", r.email, r.phone, r.whatsapp, r.website,
+          r.country, r.language, r.business_type, r.product_tags || "", r.source, r.muse_channel || "",
+          r.owner || "蒋子文", r.quality_grade, r.quality_score, r.status,
           r.email_count, r.next_follow_at, r.notes, r.created_at
         ].map(escapeCsvCell).join(","));
       }
@@ -150,37 +345,76 @@ export async function onRequestGet(context) {
         status: 200,
         headers: {
           "Content-Type": "text/csv; charset=utf-8",
-          "Content-Disposition": `attachment; filename="wildgeese-leads-${new Date().toISOString().slice(0, 10)}.csv"`,
+          "Content-Disposition": `attachment; filename="wildgeese-leads-${today}.csv"`,
           "Cache-Control": "no-store"
         }
       });
     }
 
-    // Aggregate summary across all leads
     const allRes = await env.DB.prepare(
-      `SELECT status, country, next_follow_at, email, contact, business_type, notes, website, quality_grade FROM crm_leads`
+      `SELECT status, country, next_follow_at, email, contact, contact_title, phone, whatsapp, business_type, product_tags, source, muse_channel, email_count, notes, website, quality_grade FROM crm_leads`
     ).all();
     const allRows = (allRes.results || []).map(evaluateLeadQuality);
-    const today = new Date().toISOString().slice(0, 10);
-    const stats = { total: allRows.length, newCount: 0, emailedCount: 0, repliedCount: 0, dueFollowCount: 0, qualityACount: 0 };
+    const stats = {
+      total: allRows.length,
+      newCount: 0,
+      emailedCount: 0,
+      repliedCount: 0,
+      bouncedCount: 0,
+      dueFollowCount: 0,
+      qualitySCount: 0,
+      qualityACount: 0,
+      qualitySACount: 0
+    };
     const countryMap = {};
+    const channelMap = {};
     for (const r of allRows) {
       if (r.status === "new") stats.newCount += 1;
       else if (r.status === "emailed") stats.emailedCount += 1;
+      else if (r.status === "bounced") stats.bouncedCount += 1;
       else if (r.status === "replied" || r.status === "qualified" || r.status === "won") stats.repliedCount += 1;
+
+      if (r.quality_grade === "S") stats.qualitySCount += 1;
       if (r.quality_grade === "A") stats.qualityACount += 1;
-      if (r.next_follow_at && r.next_follow_at <= today && r.status !== "won" && r.status !== "archived") {
+      if (r.quality_grade === "S" || r.quality_grade === "A") stats.qualitySACount += 1;
+
+      if (r.next_follow_at && r.next_follow_at <= today && !["won", "archived", "bounced"].includes(r.status)) {
         stats.dueFollowCount += 1;
       }
       if (r.country) {
         countryMap[r.country] = (countryMap[r.country] || 0) + 1;
+      }
+      if (r.muse_channel) {
+        channelMap[r.muse_channel] = (channelMap[r.muse_channel] || 0) + 1;
       }
     }
     const countries = Object.entries(countryMap)
       .sort((a, b) => b[1] - a[1])
       .map(([name, count]) => ({ name, count }));
 
-    return jsonResponse({ ok: true, items, stats, countries, currentUser, users: CRM_USERS });
+    let recentRuns = [];
+    try {
+      const runsRes = await env.DB.prepare(
+        `SELECT id, operator, target_market, target_count, min_score, inserted, skipped, filtered_low_score, avg_score, channel_breakdown, created_at
+         FROM crm_muse_runs ORDER BY id DESC LIMIT 6`
+      ).all();
+      recentRuns = (runsRes.results || []).map((run) => {
+        let channels = {};
+        try { channels = JSON.parse(run.channel_breakdown || "{}"); } catch {}
+        return { ...run, channels };
+      });
+    } catch {}
+
+    return jsonResponse({
+      ok: true,
+      items,
+      stats,
+      countries,
+      channelStats: channelMap,
+      recentRuns,
+      currentUser,
+      users: CRM_USERS
+    });
   } catch (e) {
     return jsonResponse({ ok: false, error: "server_error", detail: String(e && e.message || e) }, 500);
   }
@@ -195,7 +429,6 @@ export async function onRequestPost(context) {
     return jsonResponse({ ok: false, error: "invalid_json" }, 400);
   }
 
-  // Supports both single lead object and batch { items: [...] } (ideal for Muse & CSV import)
   const rawList = Array.isArray(body && body.items) ? body.items : [body];
   if (!rawList.length || rawList.length > 500) {
     return jsonResponse({ ok: false, error: "invalid_batch_size" }, 400);
@@ -204,11 +437,30 @@ export async function onRequestPost(context) {
   const currentUser = (context.data && context.data.user) || CRM_USERS[0];
   const defaultSource = cleanStr(body && body.source, 60) || "manual";
   const defaultOwner = body && body.owner ? resolveCrmUser(body.owner).name : currentUser.name;
+  const minScore = Math.max(0, Math.min(80, Number(body && body.minScore) || 0));
+  const targetMarket = cleanStr(body && body.targetMarket, 120);
+  const targetCount = Number(body && body.targetCount) || 0;
+
   let inserted = 0;
   let skipped = 0;
+  let filteredLowScore = 0;
+  let scoreSum = 0;
   const createdIds = [];
+  const channelCounts = {};
 
   try {
+    // Load existing emails & hosts once for fast, accurate global dedupe
+    const existingRes = await env.DB.prepare(`SELECT lower(email) AS email, website FROM crm_leads`).all();
+    const existingEmails = new Set();
+    const existingHosts = new Set();
+    for (const row of existingRes.results || []) {
+      if (row.email) existingEmails.add(row.email);
+      if (row.website) {
+        const h = extractHost(row.website);
+        if (h) existingHosts.add(h);
+      }
+    }
+
     for (const raw of rawList) {
       if (!raw || typeof raw !== "object") { skipped += 1; continue; }
       const company = cleanStr(raw.company || raw.companyName || raw.name, 200);
@@ -216,37 +468,85 @@ export async function onRequestPost(context) {
 
       const email = normalizeEmail(raw.email);
       const website = normalizeWebsite(raw.website || raw.sourceUrl || raw.url);
+      const host = website ? extractHost(website) : "";
       const contact = cleanStr(raw.contact || raw.contactName, 120);
+      const contactTitle = cleanStr(raw.contact_title || raw.contactTitle || raw.title, 120);
       const phone = cleanStr(raw.phone, 80);
       const whatsapp = cleanStr(raw.whatsapp, 80);
       const country = cleanStr(raw.country, 80);
       const language = inferLanguageFromCountry(country, raw.language || raw.lang);
       const businessType = cleanStr(raw.business_type || raw.businessType || raw.business, 200);
+      const productTags = cleanStr(raw.product_tags || raw.productTags || raw.tags, 200);
       const source = cleanStr(raw.source, 60) || defaultSource;
+      const museChannel = normalizeChannel(raw.muse_channel || raw.channel || body.channel, source);
       const owner = raw.owner ? resolveCrmUser(raw.owner).name : defaultOwner;
       const status = VALID_STATUS.has(raw.status) ? raw.status : "new";
       const nextFollowAt = cleanStr(raw.next_follow_at || raw.nextFollowAt, 30);
       const notes = cleanStr(raw.notes || raw.remark, 2000);
 
-      // Deduplicate globally across all owners by email (case-insensitive) or exact website
-      if (email) {
-        const dup = await env.DB.prepare(`SELECT id FROM crm_leads WHERE lower(email) = ? LIMIT 1`).bind(email).first();
-        if (dup) { skipped += 1; continue; }
-      } else if (website) {
-        const dup = await env.DB.prepare(`SELECT id FROM crm_leads WHERE lower(website) = lower(?) LIMIT 1`).bind(website).first();
-        if (dup) { skipped += 1; continue; }
+      // Deduplicate globally across all owners by email or normalized website host (if no email or same host with generic email)
+      if (email && existingEmails.has(email)) {
+        skipped += 1;
+        continue;
+      }
+      if (host && existingHosts.has(host) && (!email || GENERIC_PREFIX_RE.test(email))) {
+        skipped += 1;
+        continue;
+      }
+
+      // Evaluate quality score before insertion when minScore threshold is enforced
+      const evaluated = evaluateLeadQuality({
+        company, contact, contact_title: contactTitle, email, phone, whatsapp,
+        website, country, language, business_type: businessType, product_tags: productTags,
+        source, muse_channel: museChannel, status, email_count: 0, notes
+      });
+
+      if (minScore > 0 && evaluated.quality_score < minScore) {
+        filteredLowScore += 1;
+        continue;
       }
 
       const res = await env.DB.prepare(
-        `INSERT INTO crm_leads (company, contact, email, phone, whatsapp, website, country, language, business_type, source, owner, status, next_follow_at, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).bind(company, contact, email, phone, whatsapp, website, country, language, businessType, source, owner, status, nextFollowAt, notes).run();
+        `INSERT INTO crm_leads (company, contact, contact_title, email, phone, whatsapp, website, country, language, business_type, product_tags, source, muse_channel, owner, status, next_follow_at, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(
+        company, contact, contactTitle, email, phone, whatsapp, website, country, language,
+        businessType, evaluated.product_tags, source, museChannel, owner, status, nextFollowAt, notes
+      ).run();
 
       inserted += 1;
+      scoreSum += evaluated.quality_score;
+      if (email) existingEmails.add(email);
+      if (host) existingHosts.add(host);
+      const chKey = museChannel || "google";
+      channelCounts[chKey] = (channelCounts[chKey] || 0) + 1;
       if (res && res.meta && res.meta.last_row_id) createdIds.push(res.meta.last_row_id);
     }
 
-    return jsonResponse({ ok: true, inserted, skipped, createdIds });
+    const avgScore = inserted > 0 ? Math.round(scoreSum / inserted) : 0;
+
+    if (defaultSource === "muse" && (inserted > 0 || skipped > 0 || filteredLowScore > 0)) {
+      try {
+        await env.DB.prepare(
+          `INSERT INTO crm_muse_runs (operator, target_market, target_count, min_score, inserted, skipped, filtered_low_score, avg_score, channel_breakdown)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).bind(
+          defaultOwner, targetMarket || cleanStr(rawList[0] && rawList[0].country, 80),
+          targetCount || rawList.length, minScore, inserted, skipped, filteredLowScore, avgScore,
+          JSON.stringify(channelCounts)
+        ).run();
+      } catch {}
+    }
+
+    return jsonResponse({
+      ok: true,
+      inserted,
+      skipped,
+      filteredLowScore,
+      avgScore,
+      channelBreakdown: channelCounts,
+      createdIds
+    });
   } catch (e) {
     return jsonResponse({ ok: false, error: "server_error", detail: String(e && e.message || e) }, 500);
   }
@@ -271,6 +571,7 @@ export async function onRequestPut(context) {
   const fields = [
     ["company", (v) => cleanStr(v, 200)],
     ["contact", (v) => cleanStr(v, 120)],
+    ["contact_title", (v) => cleanStr(v, 120)],
     ["email", (v) => normalizeEmail(v)],
     ["phone", (v) => cleanStr(v, 80)],
     ["whatsapp", (v) => cleanStr(v, 80)],
@@ -278,10 +579,12 @@ export async function onRequestPut(context) {
     ["country", (v) => cleanStr(v, 80)],
     ["language", (v) => (VALID_LANG.has(String(v || "").toLowerCase()) ? String(v).toLowerCase() : "en")],
     ["business_type", (v) => cleanStr(v, 200)],
+    ["product_tags", (v) => cleanStr(v, 200)],
+    ["muse_channel", (v) => normalizeChannel(v, "")],
     ["owner", (v) => resolveCrmUser(v).name],
     ["quality_grade", (v) => {
       const g = String(v || "").trim().toUpperCase();
-      return ["A", "B", "C"].includes(g) ? g : "";
+      return ["S", "A", "B", "C"].includes(g) ? g : "";
     }],
     ["status", (v) => (VALID_STATUS.has(String(v || "")) ? String(v) : null)],
     ["next_follow_at", (v) => cleanStr(v, 30)],

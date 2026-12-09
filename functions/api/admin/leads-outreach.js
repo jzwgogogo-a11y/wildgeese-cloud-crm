@@ -420,7 +420,9 @@ export async function onRequestPost(context) {
 
     const fromAddr = userSettings.sender_email || (env && env.OUTREACH_FROM_EMAIL) || "sales@mail.wildgeeseworkwear.com";
     const operator = (context.data && context.data.user && context.data.user.name) || "蒋子文";
-    const nextFollow = new Date(Date.now() + 3 * 86400 * 1000).toISOString().slice(0, 10);
+    const prevCount = Number(lead.email_count || 0);
+    const followDays = prevCount === 0 ? 3 : prevCount === 1 ? 7 : 14;
+    const nextFollow = new Date(Date.now() + followDays * 86400 * 1000).toISOString().slice(0, 10);
 
     await env.DB.prepare(
       `INSERT INTO crm_email_logs (lead_id, to_email, from_email, language, subject, body, status, operator)
@@ -431,7 +433,7 @@ export async function onRequestPost(context) {
        language = ?, email_count = email_count + 1, last_emailed_at = datetime('now'),
        next_follow_at = ?, updated_at = datetime('now') WHERE id = ?`
     ).bind(lang, nextFollow, leadId).run();
-    return jsonResponse({ ok: true, mode: "manual_logged", nextFollow });
+    return jsonResponse({ ok: true, mode: "manual_logged", nextFollow, followDays });
   }
 
   return jsonResponse({ ok: false, error: "unknown_action" }, 400);
