@@ -32,11 +32,10 @@ target, count, minScore, productKeywords, industry,
 customerTypes, userId, senderEmail, senderName
 } = cfg;
 
-const cGoogle = Math.max(2, Math.round(count * 0.35));
 const cExpo = Math.max(2, Math.round(count * 0.25));
 const cMaps = Math.max(1, Math.round(count * 0.15));
 const cTender = Math.max(1, Math.round(count * 0.15));
-const cCustoms = Math.max(1, count - cGoogle - cExpo - cMaps - cTender);
+const cGoogle = Math.max(2, count - cExpo - cMaps - cTender);
 const channelEnum = LINKEDIN_ENABLED
 ? "google | expo | maps | tender | customs | linkedin"
 : "google | expo | maps | tender | customs";
@@ -47,7 +46,7 @@ CRM 冷线索评分规则（静态满分 80 分，必须达到 ≥ ${minScore} �
 - 联系可达性（25 分）：个人企业直达邮箱 +18 / 采购部门邮箱(purchasing@/einkauf@) +14 / 泛邮箱(info@/sales@) +8 / 免费邮箱 +3；有电话或 WhatsApp +7。
 - 决策人明确度（20 分）：有姓名+决策职级(Buyer/Purchasing Manager/MD/Owner/Geschäftsführer) +20；仅有姓名 +12。
 - 业务与产品匹配（25 分）：核心劳保品类 +12；OEM/自有品牌贴牌 +8；B2B 经销商/进口商/中标商身份 +5。
-- 市场与企业背书（10 分）：高价值市场 +5；有效独立官网/展会或招标背书 +5。
+- 市场、规模与海关背书（10 分）：高价值市场 +2；有效独立官网/展会或招标背书 +2；规模与采购潜力 +6（大客户或海关进口高频 +6 / 中客户或进口较活跃 +5 / 小客户或有进口记录 +3 / 规模未知或海关已查为 0 +2 待核基线）。
 因此：凡是只抓到 info@/sales@ 的高潜力公司，请自动联动 LinkedIn 与官网 Impressum/Team 页补全采购经理或老板姓名、职位（contact_title）及直达邮箱/电话，将其推过 ${minScore} 分门槛后再推送！`
 : `
 注意：目前没有 LinkedIn 账号，不要走 LinkedIn 这一步，也不要因为缺 LinkedIn 信息而放弃高潜力公司。
@@ -55,7 +54,7 @@ CRM 冷线索评分规则（静态满分 80 分，必须达到 ≥ ${minScore} �
 - 联系可达性（25 分）：个人企业直达邮箱 +18 / 采购部门邮箱(purchasing@/einkauf@) +14 / 泛邮箱(info@/sales@) +8 / 免费邮箱 +3；有电话或 WhatsApp +7。
 - 决策人明确度（20 分）：有姓名+决策职级(Buyer/Purchasing Manager/MD/Owner/Geschäftsführer) +20；仅有姓名 +12。
 - 业务与产品匹配（25 分）：核心劳保品类 +12；OEM/自有品牌贴牌 +8；B2B 经销商/进口商/中标商身份 +5。
-- 市场与企业背书（10 分）：高价值市场 +5；有效独立官网/展会或招标背书 +5。
+- 市场、规模与海关背书（10 分）：高价值市场 +2；有效独立官网/展会或招标背书 +2；规模与采购潜力 +6（大客户或海关进口高频 +6 / 中客户或进口较活跃 +5 / 小客户或有进口记录 +3 / 规模未知或海关已查为 0 +2 待核基线）。
 因此：凡是只抓到 info@/sales@ 的高潜力公司，请通过对方官网 Impressum/Team/Contact 页、Google 搜索（公司名 + Purchasing Manager / Geschäftsführer / Einkauf 等）、展会展商名录与行业协会会员名录，补全采购经理或老板姓名、职位（contact_title）及直达邮箱/电话，将其推过 ${minScore} 分门槛后再推送！`;
 
 return `你是 WILD GEESE（宿迁赛德宝科技有限公司，https://wildgeeseworkwear.com）的专业外贸 B2B 全自动获客引擎。
@@ -77,8 +76,23 @@ return `你是 WILD GEESE（宿迁赛德宝科技有限公司，https://wildgees
 2. expo（约 ${cExpo} 家）：全球劳保展会展商与品牌商（A+A Düsseldorf、NSC Safety Congress、Intersec、Safety & Health Expo 等）。
 3. maps（约 ${cMaps} 家）：Google Maps 本地工业劳保批发商、Workwear Wholesaler、Safety Equipment Supplier。
 4. tender（约 ${cTender} 家）：政府/基建/能源/市政/世界银行防护工装招标中标商与大宗承包商。
-5. customs（约 ${cCustoms} 家）：海关提单进口商、行业协会会员名录与垂直企业库。
+（行业协会会员名录与垂直企业库可作为以上途径的补充来源；若某家公司确实是从海关提单/进口商名单里发现的，muse_channel 填 customs。）
 ※ 严禁收录中国同行工厂、黄页聚合站、无真实邮箱的空壳站，严禁编造邮箱。
+
+【海关数据必查——每一家候选客户都要查，不许跳过】
+海关不再是按比例凑数的渠道，而是每家候选客户的必查项：无论从哪个途径找到，都必须查它的海关/进口记录并把结果写进字段，查不到就填 0 并注明原因，严禁编造提单数据、严禁没查就写「无记录」。
+- customs_import_count_12m：近 12 个月提单/进口记录数（整数）。有记录填实际次数；已查无记录填 0；该国企业级数据不公开也填 0。
+- customs_status：found（已查有记录）/ none（已查无记录）/ not_public（该国企业级不公开）/ unchecked 只允许用于确实无法核查的极少数情况并在 notes 说明。
+- customs_last_import_at：最近一次进口时间（YYYY-MM-DD 或 YYYY-MM，查不到留空）；customs_source：实际查过的数据源名称（如 ImportYeti、英国官方进口商名单、Eurostat 汇总、企业年报），没查过的平台不许写。
+- 按国家选数据源：美国提单公开，优先用 ImportYeti 等免费公开提单源查进口商记录；英国用官方进口商名单（只有名称与品类、无金额，次数查不到填 0 并在 customs_source 注明）；欧盟/德国企业级海关数据不公开（Eurostat 只有汇总数），customs_import_count_12m 填 0、customs_status 填 not_public，不要假装查到了提单；其他国家先查该国公开提单/进口商名单，有公开源就查、没有就填 0 并注明 not_public 或 none。Volza、ImportGenius、Panjiva 等付费平台只是可选补充，没有账号时不要假装查过，更不要编次数。
+- 工作服相关 HS 编码参考：6211（其他服装，含 6211.33/6211.43）、6210（防护服）、6203（男式套装/夹克/长裤）、6114（针织服装）。注意这些编码混有大量普通时装，按编码筛到的进口商必须再核对是否真做劳保/工装，不能只凭编码入库。
+
+【客户规模必查——大/中/小分档】
+每家候选客户同时查规模证据（官网 About、年报/工商登记、NorthData/Creditreform 等企业库、展会资料），填 company_size / employee_range / size_basis：
+- large（大）：员工 250 人以上，或营收 €5000 万以上，或海关进口高频（近 12 个月 ≥12 次）。
+- medium（中）：员工 50–250 人。
+- small（小）：员工 50 人以下。
+- unknown（未知）：查了但找不到可靠证据时填 unknown，size_basis 写明查过哪些来源；不许凭感觉猜规模。
 
 ${step2}
 
@@ -112,6 +126,13 @@ Body:
 "business_type": "PPE Distributor / Importer / Private Label / Tender Winner",
 "product_tags": "反光服,防水雨衣,OEM贴牌",
 "muse_channel": "${channelEnum}",
+"company_size": "large | medium | small | unknown（大=员工250+/营收€5000万+/海关高频；中=50–250人；小=<50人；查不到=unknown）",
+"employee_range": "员工数区间，如 250+ / 50-250 / 10-49，查不到留空",
+"size_basis": "规模判断依据与来源，如：官网About称员工300人；或：查过官网与年报未找到员工数",
+"customs_import_count_12m": 0,
+"customs_status": "found | none | not_public（必查：有记录填次数+found；查无填0+none；该国不公开填0+not_public）",
+"customs_last_import_at": "最近进口时间 YYYY-MM-DD 或 YYYY-MM，查不到留空",
+"customs_source": "实际查过的海关/进口数据源名称，没查过的不要写",
 "notes": "一句话中文主营说明、来源依据与切入点"
 }
 ]
@@ -121,7 +142,7 @@ Body:
 （兜底：若当前环境无法直接 POST，请直接输出完整 items JSON 数组给我，我去后台一键粘贴导入。）
 
 
-请汇报：1) 累计净新增入库数、去重跳过数、低分过滤数与平均分；2) 各途径入库占比；3) 本批最值得立即发信的 Top 5 A 级客户（首封开发信发件邮箱：${senderEmail}）。`;
+请汇报：1) 累计净新增入库数、去重跳过数、低分过滤数与平均分；2) 各途径入库占比；3) 海关核查汇总（有记录/已查无记录/该国不公开各几家）与客户规模分布（大/中/小/未知各几家）；4) 本批最值得立即发信的 Top 5 A 级客户（首封开发信发件邮箱：${senderEmail}）。`;
 }
 
 export async function onRequestPost(context) {

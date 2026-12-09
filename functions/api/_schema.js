@@ -13,5 +13,13 @@ export const LEAD_EXTRA = [
   ["crm_leads", "estimated_amount", "REAL DEFAULT 0"],
   ["crm_leads", "currency", "TEXT DEFAULT 'USD'"],
   ["crm_leads", "next_action", "TEXT DEFAULT ''"],
-  ["crm_leads", "lost_reason", "TEXT DEFAULT ''"]
+  ["crm_leads", "lost_reason", "TEXT DEFAULT ''"],
+  // 0013: 客户规模 + 海关进口活跃度（搜客必查项；查不到记 0 并用 customs_status 区分原因）
+  ["crm_leads", "company_size", "TEXT DEFAULT 'unknown'"],
+  ["crm_leads", "employee_range", "TEXT DEFAULT ''"],
+  ["crm_leads", "size_basis", "TEXT DEFAULT ''"],
+  ["crm_leads", "customs_import_count_12m", "INTEGER DEFAULT -1"],
+  ["crm_leads", "customs_last_import_at", "TEXT DEFAULT ''"],
+  ["crm_leads", "customs_source", "TEXT DEFAULT ''"],
+  ["crm_leads", "customs_status", "TEXT DEFAULT 'unchecked'"]
 ];

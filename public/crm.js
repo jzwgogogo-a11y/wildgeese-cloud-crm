@@ -34,6 +34,18 @@
     subscriber: "官网订阅"
   };
 
+  const SIZE_LABEL = { large: "大客户", medium: "中客户", small: "小客户", unknown: "规模未知" };
+  const CUSTOMS_LABEL = { found: "已查有记录", none: "已查无记录", not_public: "该国不公开", unchecked: "未查" };
+  function sizeCustomsLine(item) {
+    const size = SIZE_LABEL[item.company_size] || "规模未知";
+    const emp = item.employee_range ? ` · 员工 ${item.employee_range}` : "";
+    const cnt = Number(item.customs_import_count_12m);
+    const customs = item.customs_status === "found" ? `海关近12月进口 ${cnt} 次${item.customs_last_import_at ? "（最近 " + item.customs_last_import_at + "）" : ""}`
+      : item.customs_status === "none" ? "海关已查无记录（0）"
+      : item.customs_status === "not_public" ? "海关该国不公开（0）" : "海关未查";
+    return `${size}${emp} · ${customs}`;
+  }
+
   const SOURCE_LABEL = {
     muse: "Muse 自动搜客",
     website_inquiry: "官网询盘",
@@ -54,6 +66,7 @@
     statusFilter: "",
     countryFilter: "",
     channelFilter: "",
+    sizeFilter: "",
     ownerFilter: "",
     qualityFilter: "",
     directEmailOnly: false,
@@ -235,6 +248,7 @@
     if (crmState.statusFilter) params.set("status", crmState.statusFilter);
     if (crmState.countryFilter) params.set("country", crmState.countryFilter);
     if (crmState.channelFilter) params.set("channel", crmState.channelFilter);
+    if (crmState.sizeFilter) params.set("size", crmState.sizeFilter);
     if (crmState.ownerFilter) params.set("owner", crmState.ownerFilter);
     if (crmState.qualityFilter) params.set("quality", crmState.qualityFilter);
     if (crmState.directEmailOnly) params.set("directEmail", "1");
@@ -279,6 +293,7 @@
     crmState.hasContactOnly = false;
     crmState.privateLabelOnly = false;
     crmState.channelFilter = "";
+    crmState.sizeFilter = "";
   }
 
   function renderCrm() {
@@ -429,6 +444,7 @@
               </div>
               ${item.website ? `<a href="${esc(item.website)}" target="_blank" rel="noopener" style="font-size:12px;color:#2563eb;text-decoration:none">${esc(item.website.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</a>` : ""}
               ${item.business_type ? `<div style="font-size:12px;color:#6b7280;margin-top:2px">${esc(item.business_type)}</div>` : ""}
+              <div style="font-size:11px;color:#4b5563;margin-top:2px" title="${esc([item.size_basis, item.customs_source].filter(Boolean).join("；"))}">${esc(sizeCustomsLine(item))}</div>
               ${tagsHtml}
             </td>
             <td>
@@ -504,6 +520,10 @@
           <option value="">全部途径</option>
           ${channelOpts}
         </select>
+        <select id="crm-size-sel">
+          <option value="">全部规模</option>
+          ${Object.entries(SIZE_LABEL).map(([k, v]) => `<option value="${k}" ${crmState.sizeFilter === k ? "selected" : ""}>${v}</option>`).join("")}
+        </select>
         <select id="crm-sort-sel">
           <option value="quality" ${crmState.sortBy === "quality" ? "selected" : ""}>按综合分排序</option>
           <option value="urgent" ${crmState.sortBy === "urgent" ? "selected" : ""}>按跟进紧急度</option>
@@ -511,7 +531,7 @@
         </select>
         <button type="button" class="crm-btn" id="crm-search-btn">筛选</button>
       </div>
-      <div style="font-size:12px;color:#6b7280;margin:-6px 0 10px">提示：冷线索静态评分封顶 <b>80 分</b>，剩下 <b>20 分</b> 由真实回复/报价/成交解锁；点击任意分数胶囊可查看 5 维得分拆解。</div>
+      <div style="font-size:12px;color:#6b7280;margin:-6px 0 10px">提示：冷线索静态评分封顶 <b>80 分</b>（含规模与海关进口活跃度），剩下 <b>20 分</b> 由真实回复/报价/成交解锁；点击任意分数胶囊可查看得分拆解。规模分档：大=员工250+/营收€5000万+/海关高频，中=50–250人，小=&lt;50人。</div>
       <div class="crm-table-wrap">
         <table>
           <thead>
@@ -536,6 +556,7 @@
       crmState.ownerFilter = document.getElementById("crm-owner-sel").value;
       crmState.countryFilter = document.getElementById("crm-country-sel").value;
       crmState.channelFilter = document.getElementById("crm-channel-sel").value;
+      crmState.sizeFilter = document.getElementById("crm-size-sel").value;
       crmState.sortBy = document.getElementById("crm-sort-sel").value;
       loadLeads();
     };
@@ -577,6 +598,7 @@
     document.getElementById("crm-owner-sel").addEventListener("change", doFilter);
     document.getElementById("crm-country-sel").addEventListener("change", doFilter);
     document.getElementById("crm-channel-sel").addEventListener("change", doFilter);
+    document.getElementById("crm-size-sel").addEventListener("change", doFilter);
     document.getElementById("crm-sort-sel").addEventListener("change", doFilter);
     document.getElementById("crm-q").addEventListener("keydown", (e) => { if (e.key === "Enter") doFilter(); });
 
@@ -833,14 +855,15 @@
 
           <div class="crm-flow-node">
             <div class="crm-flow-step"><span>STEP 02</span><span>多源融合</span></div>
-            <div class="crm-flow-title">5 大途径并行掘金</div>
-            <div class="crm-flow-desc">自动按权重配比轮询挖掘，任一途径不足自动补位，排除同行工厂与黄页。</div>
+            <div class="crm-flow-title">4 大途径并行掘金 + 海关必查</div>
+            <div class="crm-flow-desc">自动按权重配比轮询挖掘，任一途径不足自动补位，排除同行工厂与黄页。每家候选客户必须查海关/进口记录和客户规模（大/中/小），查不到记 0 并注明已查无记录还是该国不公开，不许跳过、不许编造。</div>
             <div class="crm-flow-badges">
-              <span class="crm-flow-badge">Google 35%</span>
+              <span class="crm-flow-badge">Google</span>
               <span class="crm-flow-badge">展会 25%</span>
               <span class="crm-flow-badge">Maps 15%</span>
               <span class="crm-flow-badge">招标 15%</span>
-              <span class="crm-flow-badge">海关 10%</span>
+              <span class="crm-flow-badge">海关必查</span>
+              <span class="crm-flow-badge">规模分档</span>
             </div>
             <div class="crm-flow-arrow">→</div>
           </div>
@@ -1267,6 +1290,15 @@
             <div><label style="font-size:12px;color:#6b7280">币种</label><select class="crm-in" id="f-currency">${["USD","EUR","GBP","CNY"].map((c) => `<option value="${c}" ${(d.currency || "USD") === c ? "selected" : ""}>${c}</option>`).join("")}</select></div>
             <div><label style="font-size:12px;color:#6b7280">下一步动作</label><input class="crm-in" id="f-next-action" value="${esc(d.next_action || "")}" placeholder="如：发样品报价 / 等客户确认规格" /></div>
             <div><label style="font-size:12px;color:#6b7280">丢单/搁置原因</label><input class="crm-in" id="f-lost-reason" value="${esc(d.lost_reason || "")}" placeholder="如：价格高 / 已有供应商 / 暂时无需求" /></div>
+            <div><label style="font-size:12px;color:#6b7280">客户规模（大=250人+/€5000万+/海关高频，中=50–250，小=&lt;50）</label>
+              <select class="crm-in" id="f-size">${Object.entries(SIZE_LABEL).map(([k, v]) => `<option value="${k}" ${(d.company_size || "unknown") === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+            <div><label style="font-size:12px;color:#6b7280">员工数区间</label><input class="crm-in" id="f-employee-range" value="${esc(d.employee_range || "")}" placeholder="如 250+ / 50-250 / 10-49" /></div>
+            <div><label style="font-size:12px;color:#6b7280">规模判断依据</label><input class="crm-in" id="f-size-basis" value="${esc(d.size_basis || "")}" placeholder="如：官网About称员工300人" /></div>
+            <div><label style="font-size:12px;color:#6b7280">海关核查状态</label>
+              <select class="crm-in" id="f-customs-status">${Object.entries(CUSTOMS_LABEL).map(([k, v]) => `<option value="${k}" ${(d.customs_status || "unchecked") === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+            <div><label style="font-size:12px;color:#6b7280">海关近12月进口次数（未查留空，查无填0）</label><input class="crm-in" id="f-customs-count" type="number" min="0" step="1" value="${Number(d.customs_import_count_12m) >= 0 ? esc(d.customs_import_count_12m) : ""}" placeholder="如 12" /></div>
+            <div><label style="font-size:12px;color:#6b7280">最近进口时间</label><input class="crm-in" id="f-customs-last" value="${esc(d.customs_last_import_at || "")}" placeholder="2026-11 或 2026-11-20" /></div>
+            <div><label style="font-size:12px;color:#6b7280">海关数据来源</label><input class="crm-in" id="f-customs-source" value="${esc(d.customs_source || "")}" placeholder="如 ImportYeti / 英国官方进口商名单" /></div>
           </div>
           <div style="margin-top:10px"><label style="font-size:12px;color:#6b7280">备注</label><textarea class="crm-ta" id="f-notes" rows="3">${esc(d.notes)}</textarea></div>
           <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px">
@@ -1303,7 +1335,14 @@
         estimated_amount: Number(document.getElementById("f-amount").value) || 0,
         currency: document.getElementById("f-currency").value,
         next_action: document.getElementById("f-next-action").value.trim(),
-        lost_reason: document.getElementById("f-lost-reason").value.trim()
+        lost_reason: document.getElementById("f-lost-reason").value.trim(),
+        company_size: document.getElementById("f-size").value,
+        employee_range: document.getElementById("f-employee-range").value.trim(),
+        size_basis: document.getElementById("f-size-basis").value.trim(),
+        customs_status: document.getElementById("f-customs-status").value,
+        customs_import_count_12m: document.getElementById("f-customs-count").value === "" ? -1 : Number(document.getElementById("f-customs-count").value),
+        customs_last_import_at: document.getElementById("f-customs-last").value.trim(),
+        customs_source: document.getElementById("f-customs-source").value.trim()
       };
       if (!payload.company) return toast("请填写公司名称", true);
       try {

@@ -32,6 +32,34 @@ function normalizeChannel(val, source) {
   return "";
 }
 
+// 客户规模：large=大（员工250+或营收€5000万+或海关进口高频）/ medium=中（50–250人）/ small=小（<50人）/ unknown=未知
+export function normalizeCompanySize(val) {
+  const s = String(val || "").trim().toLowerCase();
+  if (["large", "big", "大", "大客户"].includes(s)) return "large";
+  if (["medium", "mid", "中", "中客户", "中等"].includes(s)) return "medium";
+  if (["small", "小", "小客户"].includes(s)) return "small";
+  return "unknown";
+}
+// 海关核查状态：found=已查有记录 / none=已查无记录 / not_public=该国企业级不公开 / unchecked=未查
+export function normalizeCustomsStatus(val, count) {
+  const s = String(val || "").trim().toLowerCase();
+  if (["found", "has_records", "有记录", "已查有记录"].includes(s)) return "found";
+  if (["none", "no_records", "无记录", "已查无记录"].includes(s)) return "none";
+  if (["not_public", "notpublic", "unavailable", "不公开", "该国不公开"].includes(s)) return "not_public";
+  if (Number(count) > 0) return "found";
+  if (Number(count) === 0) return "none";
+  return "unchecked";
+}
+// 近12个月海关进口记录数：-1=未查，0=已查无/不公开，>0=有记录
+export function normalizeCustomsCount(val, status) {
+  if (val === undefined || val === null || String(val).trim() === "") {
+    return ["none", "not_public"].includes(String(status || "").trim().toLowerCase()) ? 0 : -1;
+  }
+  const n = Math.round(Number(val));
+  if (!Number.isFinite(n)) return -1;
+  return Math.max(-1, Math.min(100000, n));
+}
+
 function inferTags(row) {
   const explicit = String(row.product_tags || "").trim();
   if (explicit) return explicit;
@@ -51,7 +79,9 @@ function inferTags(row) {
  *   1. 联系可达性（25 分）：个人企业直达邮箱 18 / 采购部门邮箱 14 / 企业泛邮箱 8 / 免费邮箱 3 + 电话/WhatsApp 7
  *   2. 决策人明确度（20 分）：姓名+决策职级 20 / 仅有姓名 12 / 无 0
  *   3. 业务与产品匹配（25 分）：核心劳保品类 12 + OEM/贴牌 8 + B2B 渠道身份 5
- *   4. 市场与企业背书（10 分）：高客单/强认证市场 5 + 官网/渠道背书 5
+ *   4. 市场、规模与海关背书（10 分）：高价值市场 2 + 官网/渠道背书 2 + 规模与采购潜力 6
+ *      （大客户/海关进口高频 6 / 中客户或进口较活跃 5 / 小客户或有进口记录 3 / 规模未知或海关已查为 0 给 2 分待核基线，
+ *        存量线索不因未补规模/海关数据被重罚，65 分门槛口径保持不变）
  * - 动态互动加分最高 20 分：
  *   已发信无退信 +2 / 已回复 +10 / 高意向推进 +18 / 已成交 +20
  */
@@ -121,10 +151,20 @@ export function evaluateLeadQuality(row) {
   const chBizPts = isB2BChannel ? 5 : 0;
   const bizPts = prodPts + plPts + chBizPts;
 
-  // 4. 市场与企业背书 (10)
-  const marketPts = isHighMarket ? 5 : 0;
-  const webProofPts = (hasWebsite || hasChannelProof) ? 5 : 0;
-  const backPts = marketPts + webProofPts;
+  // 4. 市场、规模与海关背书 (10)：市场 2 + 官网/渠道 2 + 规模与采购潜力 6
+  const companySize = normalizeCompanySize(row.company_size);
+  const customsCount = normalizeCustomsCount(row.customs_import_count_12m, row.customs_status);
+  const customsStatus = normalizeCustomsStatus(row.customs_status, customsCount);
+  const sizePts = companySize === "large" ? 6 : companySize === "medium" ? 5 : companySize === "small" ? 3 : 2;
+  const customsPts = customsCount >= 12 ? 6 : customsCount >= 4 ? 5 : customsCount >= 1 ? 3 : 2;
+  const scalePts = Math.max(sizePts, customsPts);
+  const sizeLabel = { large: "大客户", medium: "中客户", small: "小客户", unknown: "规模未知" }[companySize];
+  const customsLabel = customsStatus === "found" ? `海关近12月进口 ${customsCount} 次`
+    : customsStatus === "none" ? "海关已查无记录（0）"
+    : customsStatus === "not_public" ? "海关该国不公开（0）" : "海关未查";
+  const marketPts = isHighMarket ? 2 : 0;
+  const webProofPts = (hasWebsite || hasChannelProof) ? 2 : 0;
+  const backPts = marketPts + webProofPts + scalePts;
 
   const staticScore = reachPts + decisionPts + bizPts + backPts;
 
@@ -177,10 +217,10 @@ export function evaluateLeadQuality(row) {
       ].join(" · ")
     },
     {
-      dim: "市场与企业背书",
+      dim: "市场、规模与海关背书",
       pts: backPts,
       max: 10,
-      detail: `${isHighMarket ? "高价值市场 (+5)" : "常规市场 (+0)"} · ${(hasWebsite || hasChannelProof) ? "有官网/展会背书 (+5)" : "无官网 (+0)"}`
+      detail: `${isHighMarket ? "高价值市场 (+2)" : "常规市场 (+0)"} · ${(hasWebsite || hasChannelProof) ? "有官网/渠道背书 (+2)" : "无官网 (+0)"} · 规模与采购潜力：${sizeLabel}${row.employee_range ? `（员工 ${row.employee_range}）` : ""} / ${customsLabel} (+${scalePts})`
     },
     {
       dim: "动态互动加分",
@@ -193,6 +233,9 @@ export function evaluateLeadQuality(row) {
   return {
     ...row,
     muse_channel: channel,
+    company_size: companySize,
+    customs_import_count_12m: customsCount,
+    customs_status: customsStatus,
     product_tags: inferTags(row),
     quality_score: score,
     static_score: staticScore,
@@ -262,6 +305,8 @@ export async function onRequestGet(context) {
   const channel = (url.searchParams.get("channel") || "").trim().toLowerCase();
   const owner = (url.searchParams.get("owner") || "").trim();
   const quality = (url.searchParams.get("quality") || "").trim().toUpperCase();
+  const sizeFilter = normalizeCompanySize(url.searchParams.get("size") || "");
+  const hasSizeFilter = Boolean((url.searchParams.get("size") || "").trim());
   const corpEmailOnly = url.searchParams.get("corpEmail") === "1";
   const directEmailOnly = url.searchParams.get("directEmail") === "1";
   const hasContactOnly = url.searchParams.get("hasContact") === "1";
@@ -276,7 +321,7 @@ export async function onRequestGet(context) {
   const currentUser = (context.data && context.data.user) || CRM_USERS[0];
   const today = new Date().toISOString().slice(0, 10);
 
-  let sql = `SELECT id, company, contact, contact_title, email, phone, whatsapp, website, country, language, business_type, product_tags, source, muse_channel, owner, status, quality_grade, estimated_amount, currency, next_action, lost_reason, next_follow_at, last_emailed_at, email_count, notes, created_at, updated_at FROM crm_leads WHERE 1=1`;
+  let sql = `SELECT id, company, contact, contact_title, email, phone, whatsapp, website, country, language, business_type, product_tags, source, muse_channel, owner, status, quality_grade, estimated_amount, currency, next_action, lost_reason, company_size, employee_range, size_basis, customs_import_count_12m, customs_last_import_at, customs_source, customs_status, next_follow_at, last_emailed_at, email_count, notes, created_at, updated_at FROM crm_leads WHERE 1=1`;
   const binds = [];
 
   if (status && VALID_STATUS.has(status)) {
@@ -295,10 +340,14 @@ export async function onRequestGet(context) {
     sql += ` AND owner = ?`;
     binds.push(owner);
   }
+  if (hasSizeFilter) {
+    sql += ` AND COALESCE(NULLIF(company_size,''),'unknown') = ?`;
+    binds.push(sizeFilter);
+  }
   if (q) {
-    sql += ` AND (company LIKE ? OR contact LIKE ? OR contact_title LIKE ? OR email LIKE ? OR country LIKE ? OR business_type LIKE ? OR product_tags LIKE ? OR notes LIKE ?)`;
+    sql += ` AND (company LIKE ? OR contact LIKE ? OR contact_title LIKE ? OR email LIKE ? OR country LIKE ? OR business_type LIKE ? OR product_tags LIKE ? OR notes LIKE ? OR size_basis LIKE ? OR customs_source LIKE ?)`;
     const like = `%${q}%`;
-    binds.push(like, like, like, like, like, like, like, like);
+    binds.push(like, like, like, like, like, like, like, like, like, like);
   }
   const countSql = sql.replace(/^SELECT .*? FROM/, "SELECT COUNT(*) AS n FROM");
   sql += ` ORDER BY id DESC LIMIT ${limit} OFFSET ${offset}`;
@@ -339,13 +388,16 @@ export async function onRequestGet(context) {
     }
 
     if (format === "csv") {
-      const headers = ["ID", "公司名称", "联系人", "职位", "邮箱", "电话", "WhatsApp", "官网", "国家", "语言", "业务类型", "品类标签", "来源", "获客途径", "负责人", "等级", "综合分", "状态", "预计金额", "币种", "下一步动作", "丢单/搁置原因", "已发信数", "下次跟进", "备注", "创建时间"];
+      const headers = ["ID", "公司名称", "联系人", "职位", "邮箱", "电话", "WhatsApp", "官网", "国家", "语言", "业务类型", "品类标签", "来源", "获客途径", "负责人", "等级", "综合分", "状态", "预计金额", "币种", "下一步动作", "丢单/搁置原因", "客户规模", "员工数区间", "规模判断依据", "海关近12月进口次数", "最近进口时间", "海关数据来源", "海关核查状态", "已发信数", "下次跟进", "备注", "创建时间"];
       const lines = [headers.map(escapeCsvCell).join(",")];
       for (const r of items) {
         lines.push([
           r.id, r.company, r.contact, r.contact_title || "", r.email, r.phone, r.whatsapp, r.website,
           r.country, r.language, r.business_type, r.product_tags || "", r.source, r.muse_channel || "",
           r.owner || "蒋子文", r.quality_grade, r.quality_score, r.status, r.estimated_amount || 0, r.currency || "USD", r.next_action || "", r.lost_reason || "",
+          { large: "大", medium: "中", small: "小", unknown: "未知" }[r.company_size] || "未知", r.employee_range || "", r.size_basis || "",
+          r.customs_import_count_12m, r.customs_last_import_at || "", r.customs_source || "",
+          { found: "已查有记录", none: "已查无记录", not_public: "该国不公开", unchecked: "未查" }[r.customs_status] || "未查",
           r.email_count, r.next_follow_at, r.notes, r.created_at
         ].map(escapeCsvCell).join(","));
       }
@@ -360,7 +412,7 @@ export async function onRequestGet(context) {
     }
 
     const allRes = await env.DB.prepare(
-      `SELECT status, country, next_follow_at, email, contact, contact_title, phone, whatsapp, business_type, product_tags, source, muse_channel, email_count, notes, website, quality_grade FROM crm_leads`
+      `SELECT status, country, next_follow_at, email, contact, contact_title, phone, whatsapp, business_type, product_tags, source, muse_channel, email_count, notes, website, quality_grade, company_size, employee_range, customs_import_count_12m, customs_status FROM crm_leads`
     ).all();
     const allRows = (allRes.results || []).map(evaluateLeadQuality);
     const stats = {
@@ -526,6 +578,13 @@ export async function onRequestPost(context) {
       const currency = cleanStr(raw.currency, 8).toUpperCase() || "USD";
       const nextAction = cleanStr(raw.next_action || raw.nextAction, 200);
       const lostReason = cleanStr(raw.lost_reason || raw.lostReason, 200);
+      const companySize = normalizeCompanySize(raw.company_size || raw.companySize || raw.size);
+      const employeeRange = cleanStr(raw.employee_range || raw.employeeRange, 60);
+      const sizeBasis = cleanStr(raw.size_basis || raw.sizeBasis, 500);
+      const customsCount = normalizeCustomsCount(raw.customs_import_count_12m ?? raw.customsImportCount12m ?? raw.customs_count, raw.customs_status || raw.customsStatus);
+      const customsStatus = normalizeCustomsStatus(raw.customs_status || raw.customsStatus, customsCount);
+      const customsLastImportAt = cleanStr(raw.customs_last_import_at || raw.customsLastImportAt, 30);
+      const customsSource = cleanStr(raw.customs_source || raw.customsSource, 300);
 
       // Deduplicate globally across all owners by email or normalized website host (if no email or same host with generic email)
       if (email && existingEmails.has(email)) {
@@ -541,7 +600,9 @@ export async function onRequestPost(context) {
       const evaluated = evaluateLeadQuality({
         company, contact, contact_title: contactTitle, email, phone, whatsapp,
         website, country, language, business_type: businessType, product_tags: productTags,
-        source, muse_channel: museChannel, status, email_count: 0, notes
+        source, muse_channel: museChannel, status, email_count: 0, notes,
+        company_size: companySize, employee_range: employeeRange,
+        customs_import_count_12m: customsCount, customs_status: customsStatus
       });
 
       if (minScore > 0 && evaluated.quality_score < minScore) {
@@ -550,11 +611,12 @@ export async function onRequestPost(context) {
       }
 
       const res = await env.DB.prepare(
-        `INSERT INTO crm_leads (company, contact, contact_title, email, phone, whatsapp, website, country, language, business_type, product_tags, source, muse_channel, owner, status, next_follow_at, notes, estimated_amount, currency, next_action, lost_reason)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO crm_leads (company, contact, contact_title, email, phone, whatsapp, website, country, language, business_type, product_tags, source, muse_channel, owner, status, next_follow_at, notes, estimated_amount, currency, next_action, lost_reason, company_size, employee_range, size_basis, customs_import_count_12m, customs_last_import_at, customs_source, customs_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         company, contact, contactTitle, email, phone, whatsapp, website, country, language,
-        businessType, evaluated.product_tags, source, museChannel, owner, status, nextFollowAt, notes, estAmount, currency, nextAction, lostReason
+        businessType, evaluated.product_tags, source, museChannel, owner, status, nextFollowAt, notes, estAmount, currency, nextAction, lostReason,
+        companySize, employeeRange, sizeBasis, customsCount, customsLastImportAt, customsSource, customsStatus
       ).run();
 
       inserted += 1;
@@ -635,7 +697,14 @@ export async function onRequestPut(context) {
     ["estimated_amount", (v) => Math.max(0, Number(v) || 0)],
     ["currency", (v) => cleanStr(v, 8).toUpperCase() || "USD"],
     ["next_action", (v) => cleanStr(v, 200)],
-    ["lost_reason", (v) => cleanStr(v, 200)]
+    ["lost_reason", (v) => cleanStr(v, 200)],
+    ["company_size", (v) => normalizeCompanySize(v)],
+    ["employee_range", (v) => cleanStr(v, 60)],
+    ["size_basis", (v) => cleanStr(v, 500)],
+    ["customs_import_count_12m", (v) => normalizeCustomsCount(v, body.customs_status)],
+    ["customs_last_import_at", (v) => cleanStr(v, 30)],
+    ["customs_source", (v) => cleanStr(v, 300)],
+    ["customs_status", (v) => normalizeCustomsStatus(v, body.customs_import_count_12m)]
   ];
 
   for (const [col, fn] of fields) {
