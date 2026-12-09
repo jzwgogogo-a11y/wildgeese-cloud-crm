@@ -87,6 +87,19 @@ return `你是 WILD GEESE（宿迁赛德宝科技有限公司，https://wildgees
 - 按国家选数据源：美国提单公开，优先用 ImportYeti 等免费公开提单源查进口商记录；英国用官方进口商名单（只有名称与品类、无金额，次数查不到填 0 并在 customs_source 注明）；欧盟/德国企业级海关数据不公开（Eurostat 只有汇总数），customs_import_count_12m 填 0、customs_status 填 not_public，不要假装查到了提单；其他国家先查该国公开提单/进口商名单，有公开源就查、没有就填 0 并注明 not_public 或 none。Volza、ImportGenius、Panjiva 等付费平台只是可选补充，没有账号时不要假装查过，更不要编次数。
 - 工作服相关 HS 编码参考：6211（其他服装，含 6211.33/6211.43）、6210（防护服）、6203（男式套装/夹克/长裤）、6114（针织服装）。注意这些编码混有大量普通时装，按编码筛到的进口商必须再核对是否真做劳保/工装，不能只凭编码入库。
 
+【线索分库——抓取库与关键线索库】
+后台分两个库：抓取库是搜客抓取进来的总库，关键线索库是重点客户、信息必须更完整。
+- 本批搜客默认全部入抓取库（lead_library 填 scraped 或不填）；不要为了凑关键库数量乱升。
+- 自动升级规则（后端执行）：已回复/高意向/已成交自动进关键线索库；新入库价值分 ≥75 且信息完整度 ≥70%（法人、关键负责人、上下游、海关明细等齐全）也自动进关键库。
+- 若某家在抓取时已深挖齐全关键信息（见下），可显式 lead_library 填 key 直接入关键线索库，并在战报说明理由。
+- 升为关键线索前 / 关键线索补全时必须深挖，越具体越好：
+  1) 法人/董事总经理是谁（德国 Geschäftsführer、英国 Director、美国 Owner/President 等按国家称谓），查企业登记（Handelsregister/Companies House 等）、年报、官网 Impressum/Team 页；
+  2) 关键负责人（采购/决策负责人）姓名、职位、直联邮箱/电话（仅公开可得的），查官网团队页、展会展商名录、行业协会名录、Google（公司名 + Einkauf/Purchasing Manager/Geschäftsführer）；
+  3) 上游供应商/合作方（他的供应商、代工厂，可从海关主要供应商、官网合作品牌推断但须标注依据）；
+  4) 下游客户/分销渠道（他的客户、分销商、零售渠道、终端行业）；
+  5) 海关记录明细：近12月次数、最近一票、主要来源国、主要供应商、货量/金额（如有），不只是次数。
+- 查不到必须注明查过哪些来源与原因（key_person_status 填 not_found、key_person_note 写明；上下游/海关明细写明未公开或无记录），严禁编造人名、职位、上下游关系和海关数字。不要用 LinkedIn（目前没有账号）。
+
 【客户规模必查——大/中/小分档】
 每家候选客户同时查规模证据（官网 About、年报/工商登记、NorthData/Creditreform 等企业库、展会资料），填 company_size / employee_range / size_basis：
 - large（大）：员工 250 人以上，或营收 €5000 万以上，或海关进口高频（近 12 个月 ≥12 次）。
@@ -133,6 +146,21 @@ Body:
 "customs_status": "found | none | not_public（必查：有记录填次数+found；查无填0+none；该国不公开填0+not_public）",
 "customs_last_import_at": "最近进口时间 YYYY-MM-DD 或 YYYY-MM，查不到留空",
 "customs_source": "实际查过的海关/进口数据源名称，没查过的不要写",
+"lead_library": "scraped（默认抓取库）| key（仅深挖齐全时显式填）",
+"legal_representative": "法人/董事总经理姓名+称谓，查不到留空并在 key_person_note 说明",
+"key_person_name": "关键负责人（采购/决策）姓名，查不到留空",
+"key_person_title": "关键负责人职位，如 Einkaufsleiter / Purchasing Manager",
+"key_person_email": "关键负责人直联邮箱（仅公开可得）",
+"key_person_phone": "关键负责人直联电话（仅公开可得）",
+"key_person_source": "关键负责人信息来源链接（企业登记/年报/官网团队页/展会名录）",
+"key_person_status": "found | not_found | unchecked",
+"key_person_note": "未找到时写查过哪些来源与原因",
+"upstream_partners": "上游供应商/合作方，查不到注明查过哪些来源",
+"downstream_customers": "下游客户/分销渠道，查不到注明查过哪些来源",
+"customs_origin_countries": "海关主要来源国，如 China / Vietnam",
+"customs_main_suppliers": "海关主要供应商",
+"customs_volume": "海关货量/金额，如 近12月24柜 / 约€120万，查不到留空",
+"customs_detail": "海关记录明细（频次/品类/港口等）；该国不公开写明原因",
 "notes": "一句话中文主营说明、来源依据与切入点"
 }
 ]
@@ -142,7 +170,7 @@ Body:
 （兜底：若当前环境无法直接 POST，请直接输出完整 items JSON 数组给我，我去后台一键粘贴导入。）
 
 
-请汇报：1) 累计净新增入库数、去重跳过数、低分过滤数与平均分；2) 各途径入库占比；3) 海关核查汇总（有记录/已查无记录/该国不公开各几家）与客户规模分布（大/中/小/未知各几家）；4) 本批最值得立即发信的 Top 5 A 级客户（首封开发信发件邮箱：${senderEmail}）。`;
+请汇报：1) 累计净新增入库数、去重跳过数、低分过滤数与平均分，并区分两库数量（入抓取库几家、自动/显式升关键线索库几家，以响应 libraryBreakdown 为准）；2) 各途径入库占比；3) 海关核查汇总（有记录/已查无记录/该国不公开各几家）与客户规模分布（大/中/小/未知各几家）；4) 关键负责人核查汇总（已找到法人/采购负责人几家、未找到几家及原因）；5) 本批最值得立即发信的 Top 5 A 级客户（首封开发信发件邮箱：${senderEmail}）。`;
 }
 
 export async function onRequestPost(context) {

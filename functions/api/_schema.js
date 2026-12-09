@@ -21,7 +21,24 @@ export const LEAD_EXTRA = [
   ["crm_leads", "customs_import_count_12m", "INTEGER DEFAULT -1"],
   ["crm_leads", "customs_last_import_at", "TEXT DEFAULT ''"],
   ["crm_leads", "customs_source", "TEXT DEFAULT ''"],
-  ["crm_leads", "customs_status", "TEXT DEFAULT 'unchecked'"]
+  ["crm_leads", "customs_status", "TEXT DEFAULT 'unchecked'"],
+  // 0015: 线索分库（抓取库 scraped / 关键线索库 key；空值由接口按状态自动归类）+ 关键信息完善
+  ["crm_leads", "lead_library", "TEXT DEFAULT ''"],
+  ["crm_leads", "upstream_partners", "TEXT DEFAULT ''"],
+  ["crm_leads", "downstream_customers", "TEXT DEFAULT ''"],
+  ["crm_leads", "customs_origin_countries", "TEXT DEFAULT ''"],
+  ["crm_leads", "customs_main_suppliers", "TEXT DEFAULT ''"],
+  ["crm_leads", "customs_volume", "TEXT DEFAULT ''"],
+  ["crm_leads", "customs_detail", "TEXT DEFAULT ''"],
+  // 0015 续：关键负责人（法人/董事总经理 + 采购/决策负责人，公开来源核查）
+  ["crm_leads", "legal_representative", "TEXT DEFAULT ''"],
+  ["crm_leads", "key_person_name", "TEXT DEFAULT ''"],
+  ["crm_leads", "key_person_title", "TEXT DEFAULT ''"],
+  ["crm_leads", "key_person_email", "TEXT DEFAULT ''"],
+  ["crm_leads", "key_person_phone", "TEXT DEFAULT ''"],
+  ["crm_leads", "key_person_source", "TEXT DEFAULT ''"],
+  ["crm_leads", "key_person_status", "TEXT DEFAULT 'unchecked'"],
+  ["crm_leads", "key_person_note", "TEXT DEFAULT ''"]
 ];
 // 0014: 博客中文标题（后台列表显示用；没有中文版文章时手动填，不影响前台）
 export const POST_EXTRA = [

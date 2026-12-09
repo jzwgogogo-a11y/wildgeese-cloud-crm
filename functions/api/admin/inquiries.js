@@ -133,7 +133,7 @@ export async function onRequestPost(context) {
     let existed = !!lead;
     if (!lead) {
       const owner = inq.owner || ((context.data && context.data.user && context.data.user.name) || CRM_USERS[0].name);
-      const res = await env.DB.prepare(`INSERT INTO crm_leads (company, contact, email, phone, country, language, business_type, source, muse_channel, owner, status, notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+      const res = await env.DB.prepare(`INSERT INTO crm_leads (company, contact, email, phone, country, language, business_type, source, muse_channel, owner, status, notes, lead_library) VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'key')`)
         .bind(String(inq.name||"官网询盘客户").slice(0,200), String(inq.name||"").slice(0,120), email, String(inq.phone||"").slice(0,80), String(inq.ip_country||"").slice(0,80), String(inq.lang||"en").slice(0,8), "官网询盘", "website_inquiry", "inquiry", owner, "replied", String(inq.message||"").slice(0,2000)).run();
       lead = { id: res.meta.last_row_id };
     }

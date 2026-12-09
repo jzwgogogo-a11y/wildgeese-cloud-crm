@@ -75,8 +75,11 @@
   const DEFAULT_PRODUCT_KEYWORDS = "hi-vis vest, hi-vis jacket, hi-vis hoodie, hi-vis rainwear, FR workwear";
   const DEFAULT_INDUSTRY = "劳保用品";
 
+  const LIBRARY_LABEL = { scraped: "抓取库", key: "关键线索库" };
+  const KEY_PERSON_LABEL = { found: "已找到", not_found: "未找到", unchecked: "未查" };
   const crmState = {
-    tab: "list",
+    tab: "scraped",
+    selectedIds: new Set(),
     statusFilter: "",
     countryFilter: "",
     channelFilter: "",
@@ -92,7 +95,7 @@
     items: [],
     stats: {
       total: 0, newCount: 0, emailedCount: 0, repliedCount: 0,
-      bouncedCount: 0, dueFollowCount: 0, qualitySCount: 0, qualityACount: 0, qualitySACount: 0
+      bouncedCount: 0, dueFollowCount: 0, qualitySCount: 0, qualityACount: 0, qualitySACount: 0, scrapedCount: 0, keyCount: 0
     },
     countries: [],
     channelStats: {},
@@ -259,6 +262,7 @@
   async function loadLeads(append) {
     if (!append) crmState.offset = 0;
     const params = new URLSearchParams();
+    params.set("library", crmState.tab === "key" ? "key" : "scraped");
     if (crmState.statusFilter) params.set("status", crmState.statusFilter);
     if (crmState.countryFilter) params.set("country", crmState.countryFilter);
     if (crmState.channelFilter) params.set("channel", crmState.channelFilter);
@@ -332,7 +336,7 @@
       </div>
 
       <div class="panel stats" style="margin-bottom:16px">
-        <div class="stat crm-stat-click ${isAllActive && crmState.tab === "list" ? "on" : ""}" id="stat-all" title="点击查看全部线索">
+        <div class="stat crm-stat-click ${isAllActive && (crmState.tab === "scraped" || crmState.tab === "key") ? "on" : ""}" id="stat-all" title="点击查看全部线索">
           <div class="stat-l">总线索</div>
           <div class="stat-v"><span>${s.total}</span><small>家</small></div>
         </div>
@@ -351,8 +355,9 @@
       </div>
 
       <div class="crm-tabs">
-        <button type="button" class="crm-tab ${crmState.tab === "list" ? "on" : ""}" data-crm-tab="list">线索库（${s.total}）</button>
         <button type="button" class="crm-tab ${crmState.tab === "muse" ? "on" : ""}" data-crm-tab="muse">自动化搜客（Muse 融合引擎）</button>
+        <button type="button" class="crm-tab ${crmState.tab === "scraped" ? "on" : ""}" data-crm-tab="scraped">抓取库（${s.scrapedCount || 0}）</button>
+        <button type="button" class="crm-tab ${crmState.tab === "key" ? "on" : ""}" data-crm-tab="key">关键线索库（${s.keyCount || 0}）</button>
         <button type="button" class="crm-tab ${crmState.tab === "settings" ? "on" : ""}" data-crm-tab="settings">发信邮箱与签名</button>
       </div>
 
@@ -363,31 +368,33 @@
     root.querySelectorAll("[data-crm-tab]").forEach((btn) => {
       btn.addEventListener("click", () => {
         crmState.tab = btn.dataset.crmTab;
-        renderCrm();
+        crmState.selectedIds.clear();
+        if (crmState.tab === "scraped" || crmState.tab === "key") loadLeads();
+        else renderCrm();
       });
     });
 
     document.getElementById("stat-all").addEventListener("click", () => {
-      crmState.tab = "list";
+      crmState.tab = "scraped";
       clearQuickFilters();
       loadLeads();
     });
     document.getElementById("stat-sa").addEventListener("click", () => {
-      crmState.tab = "list";
+      crmState.tab = "scraped";
       const next = crmState.qualityFilter === "SA" ? "" : "SA";
       clearQuickFilters();
       crmState.qualityFilter = next;
       loadLeads();
     });
     document.getElementById("stat-new").addEventListener("click", () => {
-      crmState.tab = "list";
+      crmState.tab = "scraped";
       const next = crmState.statusFilter === "new" ? "" : "new";
       clearQuickFilters();
       crmState.statusFilter = next;
       loadLeads();
     });
     document.getElementById("stat-due").addEventListener("click", () => {
-      crmState.tab = "list";
+      crmState.tab = "scraped";
       const next = !crmState.dueOnly;
       clearQuickFilters();
       crmState.dueOnly = next;
@@ -406,7 +413,8 @@
     document.getElementById("crm-add-btn").addEventListener("click", () => openLeadModal(null));
     document.getElementById("crm-import-btn").addEventListener("click", openImportModal);
     document.getElementById("crm-export-btn").addEventListener("click", () => {
-      window.location.href = "/api/admin/leads?format=csv";
+      const lib = crmState.tab === "key" ? "key" : crmState.tab === "scraped" ? "scraped" : "";
+      window.location.href = "/api/admin/leads?format=csv" + (lib ? "&library=" + lib : "");
     });
     document.getElementById("crm-sync-inq").addEventListener("click", async () => {
       try {
@@ -423,12 +431,13 @@
     });
 
     const bodyEl = document.getElementById("crm-body");
-    if (crmState.tab === "list") renderListTab(bodyEl);
+    if (crmState.tab === "scraped" || crmState.tab === "key") renderListTab(bodyEl, crmState.tab);
     else if (crmState.tab === "muse") renderMuseTab(bodyEl);
     else renderSettingsTab(bodyEl);
   }
 
-  function renderListTab(container) {
+  function renderListTab(container, library) {
+    const isKey = library === "key";
     const today = new Date().toISOString().slice(0, 10);
     const countryOpts = crmState.countries
       .map((c) => `<option value="${esc(c.name)}" ${crmState.countryFilter === c.name ? "selected" : ""}>${esc(c.name)} (${c.count})</option>`)
@@ -450,7 +459,17 @@
             ? `<div>${String(item.product_tags).split(",").map((t) => t.trim()).filter(Boolean).map((t) => `<span class="crm-tag">${esc(t)}</span>`).join("")}</div>`
             : "";
 
+          const comp = item.completeness || { percent: 0, missing: [] };
+          const compCls = comp.percent >= 80 ? "done" : comp.percent >= 50 ? "warn" : "danger";
+          const keyPersonLine = (item.key_person_name || item.legal_representative)
+            ? `<div style="font-size:11px;color:#7c2d12;margin-top:2px"><b>关键负责人：${esc(item.key_person_name || "—")}</b>${item.key_person_title ? "（" + esc(item.key_person_title) + "）" : ""}${item.legal_representative ? " · 法人/董事总经理：" + esc(item.legal_representative) : ""}${item.key_person_email ? " · " + esc(item.key_person_email) : ""}${item.key_person_phone ? " · " + esc(item.key_person_phone) : ""}</div>`
+            : `<div style="font-size:11px;color:#9ca3af;margin-top:2px">关键负责人：${item.key_person_status === "not_found" ? "未找到" + (item.key_person_note ? "（" + esc(item.key_person_note) + "）" : "") : "未查"}</div>`;
+          const chainLine = (item.upstream_partners || item.downstream_customers)
+            ? `<div style="font-size:11px;color:#374151;margin-top:2px">${item.upstream_partners ? "上游：" + esc(item.upstream_partners) : ""}${item.upstream_partners && item.downstream_customers ? " · " : ""}${item.downstream_customers ? "下游：" + esc(item.downstream_customers) : ""}</div>` : "";
+          const customsDetailLine = (item.customs_origin_countries || item.customs_main_suppliers || item.customs_volume || item.customs_detail)
+            ? `<div style="font-size:11px;color:#374151;margin-top:2px">海关明细：${esc([item.customs_origin_countries ? "来源国 " + item.customs_origin_countries : "", item.customs_main_suppliers ? "主要供应商 " + item.customs_main_suppliers : "", item.customs_volume ? "货量/金额 " + item.customs_volume : "", item.customs_detail || ""].filter(Boolean).join(" · "))}</div>` : "";
           return `<tr>
+            <td style="width:28px"><input type="checkbox" data-select-id="${item.id}" ${crmState.selectedIds.has(item.id) ? "checked" : ""} /></td>
             <td>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                 <span style="font-weight:600;color:#111827">${esc(item.company)}</span>
@@ -459,6 +478,8 @@
               ${item.website ? `<a href="${esc(item.website)}" target="_blank" rel="noopener" style="font-size:12px;color:#2563eb;text-decoration:none">${esc(item.website.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</a>` : ""}
               ${item.business_type ? `<div style="font-size:12px;color:#6b7280;margin-top:2px">${esc(item.business_type)}</div>` : ""}
               <div style="font-size:11px;color:#4b5563;margin-top:2px" title="${esc([item.size_basis, item.customs_source].filter(Boolean).join("；"))}">${esc(sizeCustomsLine(item))}</div>
+              ${keyPersonLine}${chainLine}${customsDetailLine}
+              <div style="margin-top:3px"><span class="crm-pill ${compCls}" title="缺：${esc((comp.missing || []).join("、") || "无")}">信息完整度 ${comp.percent}%${comp.missing && comp.missing.length ? " · 缺 " + esc(comp.missing.slice(0, 4).join("、")) + (comp.missing.length > 4 ? " 等" : "") : " · 已齐全"}</span></div>
               ${tagsHtml}
             </td>
             <td>
@@ -486,6 +507,9 @@
             <td>
               <div class="crm-acts">
                 <button type="button" class="crm-btn primary" data-outreach-id="${item.id}">写开发信</button>
+                ${isKey
+                  ? `<button type="button" class="crm-btn" data-library-id="${item.id}" data-library-to="scraped" title="移回抓取库">移回抓取库</button>`
+                  : `<button type="button" class="crm-btn" data-library-id="${item.id}" data-library-to="key" title="升为关键线索，之后重点补全上下游/海关/关键负责人">升为关键线索</button>`}
                 <button type="button" class="crm-btn" data-edit-id="${item.id}">编辑</button>
                 ${!["replied","qualified","won"].includes(item.status) ? `<button type="button" class="crm-btn" data-replied-id="${item.id}" title="客户已回复，停止后续跟进节奏">已回复</button>` : ""}
                 ${item.status !== "bounced" ? `<button type="button" class="crm-btn" data-bounce-id="${item.id}" title="标记为退信无效并降权">退信</button>` : ""}
@@ -494,12 +518,23 @@
             </td>
           </tr>`;
         }).join("")
-      : `<tr><td colspan="6" style="text-align:center;padding:36px;color:#9ca3af">当前条件下暂无线索，可清空筛选，或切到「自动化搜客」让 Muse 批量挖掘</td></tr>`;
+      : `<tr><td colspan="7" style="text-align:center;padding:36px;color:#9ca3af">${isKey ? "关键线索库暂无符合条件的客户，可在抓取库点「升为关键线索」，或等客户回复后自动升级" : "当前条件下抓取库暂无线索"}，可清空筛选，或切到「自动化搜客」让 Muse 批量挖掘</td></tr>`;
 
     const isMine = crmState.ownerFilter === crmState.currentUser.name;
     const hasActiveChip = isMine || crmState.qualityFilter || crmState.directEmailOnly || crmState.hasContactOnly || crmState.privateLabelOnly || crmState.dueOnly;
 
     container.innerHTML = `
+      <div style="background:${isKey ? "#fff7ed" : "#f8fafc"};border:1px solid ${isKey ? "#fdba74" : "#e2e8f0"};border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12px;color:#374151;line-height:1.7">
+        ${isKey
+          ? "<b>关键线索库</b>：重点客户，信息要补全——法人/董事总经理、关键负责人（采购/决策）姓名职位与直联、上游供应商、下游客户/渠道、海关记录明细。列表「信息完整度」会标出还缺什么，点「编辑」补录。"
+          : "<b>抓取库</b>：自动化搜客抓取进来的总库，先在这里筛选。点「升为关键线索」进入关键线索库重点补全信息。"}
+        <br>自动升级规则（不黑箱）：客户<b>已回复 / 高意向 / 已成交</b>自动进关键线索库；新入库时价值分 <b>≥75 分</b>且信息完整度 <b>≥70%</b> 也自动进；其余先进抓取库。手动升/移回随时可改，手动移回后不会被自动归类覆盖（但状态再变为已回复等时会再次自动升级）。
+      </div>
+      <div class="crm-qbar">
+        <span style="font-size:12px;color:#6b7280;font-weight:600">批量：已选 <b id="crm-selected-count">${crmState.selectedIds.size}</b> 家</span>
+        <button type="button" class="crm-qchip" id="bulk-library-btn">${isKey ? "批量移回抓取库" : "批量升为关键线索"}</button>
+        <button type="button" class="crm-qchip" id="bulk-clear-btn">取消选择</button>
+      </div>
       <div class="crm-qbar">
         <span style="font-size:12px;color:#6b7280;font-weight:600">快捷筛选：</span>
         <button type="button" class="crm-qchip ${isMine ? "on" : ""}" id="q-mine">只看我的（${esc(crmState.currentUser.name)}）</button>
@@ -550,6 +585,7 @@
         <table>
           <thead>
             <tr>
+              <th style="width:28px"><input type="checkbox" id="crm-select-all" title="全选本页" /></th>
               <th>公司 / 评分 / 品类</th>
               <th>决策人 / 邮箱 / 电话</th>
               <th>国家 / 语言</th>
@@ -622,6 +658,42 @@
         if (lead) openScoreModal(lead);
       });
     });
+    container.querySelectorAll("[data-select-id]").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        const id = Number(cb.dataset.selectId);
+        if (cb.checked) crmState.selectedIds.add(id); else crmState.selectedIds.delete(id);
+        const el = document.getElementById("crm-selected-count");
+        if (el) el.textContent = String(crmState.selectedIds.size);
+      });
+    });
+    const selectAll = document.getElementById("crm-select-all");
+    if (selectAll) selectAll.addEventListener("change", () => {
+      crmState.items.forEach((it) => { if (selectAll.checked) crmState.selectedIds.add(it.id); else crmState.selectedIds.delete(it.id); });
+      renderCrm();
+    });
+    const bulkBtn = document.getElementById("bulk-library-btn");
+    if (bulkBtn) bulkBtn.addEventListener("click", async () => {
+      const ids = [...crmState.selectedIds];
+      if (!ids.length) return toast("先勾选要移动的客户", true);
+      try {
+        const res = await apiJson("/api/admin/leads", { method: "PUT", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids, lead_library: isKey ? "scraped" : "key" }) });
+        toast(`已移动 ${res.updated || ids.length} 家到${isKey ? "抓取库" : "关键线索库"}`);
+        crmState.selectedIds.clear(); loadLeads();
+      } catch (e) { toast("批量移动失败：" + e.message, true); }
+    });
+    const bulkClear = document.getElementById("bulk-clear-btn");
+    if (bulkClear) bulkClear.addEventListener("click", () => { crmState.selectedIds.clear(); renderCrm(); });
+    container.querySelectorAll("[data-library-id]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        try {
+          await apiJson("/api/admin/leads", { method: "PUT", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: Number(b.dataset.libraryId), lead_library: b.dataset.libraryTo }) });
+          toast(b.dataset.libraryTo === "key" ? "已升为关键线索，请在关键线索库补全信息" : "已移回抓取库");
+          loadLeads();
+        } catch (e) { toast("操作失败：" + e.message, true); }
+      });
+    });
     container.querySelectorAll("[data-outreach-id]").forEach((b) => {
       b.addEventListener("click", () => {
         const lead = crmState.items.find((x) => x.id === Number(b.dataset.outreachId));
@@ -641,7 +713,7 @@
         try {
           await apiJson("/api/admin/leads", { method: "PUT", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ id: Number(b.dataset.repliedId), status: "replied", next_follow_at: "" }) });
-          toast("已标记为已回复，后续跟进节奏已停止"); loadLeads();
+          toast("已标记为已回复，后续跟进节奏已停止，并已自动升入关键线索库"); loadLeads();
         } catch (e) { toast("操作失败：" + e.message, true); }
       });
     });
@@ -901,7 +973,7 @@
           <div class="crm-flow-node highlight">
             <div class="crm-flow-step"><span>STEP 05</span><span>自动入库</span></div>
             <div class="crm-flow-title">直推至「获客线索」</div>
-            <div class="crm-flow-desc">自动写入线索库，打上来源途径与品类标签、匹配 8 语种开发信，并生成本次入库战报。</div>
+            <div class="crm-flow-desc">自动写入抓取库（达标自动升关键线索库），打上来源途径与品类标签、匹配 8 语种开发信，并生成本次入库战报。</div>
             <div class="crm-flow-badges"><span class="crm-flow-badge">零手动导入</span><span class="crm-flow-badge">自动配语种</span></div>
           </div>
         </div>
@@ -915,7 +987,7 @@
           ${runsHtml}
         </div>
         <div class="crm-card">
-          <h3>当前线索库 · 获客途径分布</h3>
+          <h3>当前两库 · 获客途径分布</h3>
           <p class="sub">复盘不同途径的线索贡献占比，持续优化搜客方向。</p>
           ${chBarsHtml}
         </div>
@@ -1254,9 +1326,9 @@
 
     modalRoot.innerHTML = `
       <div class="crm-modal-bg" id="crm-modal-bg">
-        <div class="crm-modal" style="max-width:680px">
+        <div class="crm-modal" style="max-width:860px">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
-            <h3 style="margin:0">${isEdit ? "编辑线索" : "新增线索"}</h3>
+            <h3 style="margin:0">${isEdit ? "编辑线索" : "新增线索"}${d.completeness ? ` <span style="font-size:12px;color:#b45309">信息完整度 ${d.completeness.percent}%${d.completeness.missing.length ? " · 缺 " + esc(d.completeness.missing.join("、")) : " · 已齐全"}</span>` : ""}</h3>
             <button type="button" class="crm-btn" id="crm-modal-close">关闭</button>
           </div>
           <div class="crm-grid-2" style="gap:10px">
@@ -1313,6 +1385,28 @@
             <div><label style="font-size:12px;color:#6b7280">海关近12月进口次数（未查留空，查无填0）</label><input class="crm-in" id="f-customs-count" type="number" min="0" step="1" value="${Number(d.customs_import_count_12m) >= 0 ? esc(d.customs_import_count_12m) : ""}" placeholder="如 12" /></div>
             <div><label style="font-size:12px;color:#6b7280">最近进口时间</label><input class="crm-in" id="f-customs-last" value="${esc(d.customs_last_import_at || "")}" placeholder="2026-11 或 2026-11-20" /></div>
             <div><label style="font-size:12px;color:#6b7280">海关数据来源</label><input class="crm-in" id="f-customs-source" value="${esc(d.customs_source || "")}" placeholder="如 ImportYeti / 英国官方进口商名单" /></div>
+            <div><label style="font-size:12px;color:#6b7280">所属库</label>
+              <select class="crm-in" id="f-library">${Object.entries(LIBRARY_LABEL).map(([k, v]) => `<option value="${k}" ${(d.lead_library || (crmState.tab === "key" ? "key" : "scraped")) === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+          </div>
+          <div style="margin-top:14px;background:#fff7ed;border:1px solid #fdba74;border-radius:10px;padding:12px">
+            <div style="font-size:13px;font-weight:700;color:#7c2d12;margin-bottom:8px">关键线索信息（越具体越好：法人、关键负责人、上下游、海关明细）</div>
+            <div class="crm-grid-2" style="gap:10px">
+              <div><label style="font-size:12px;color:#6b7280">法人 / 董事总经理（Geschäftsführer 等）</label><input class="crm-in" id="f-legal-rep" value="${esc(d.legal_representative || "")}" placeholder="如 Max Mustermann（Geschäftsführer）" /></div>
+              <div><label style="font-size:12px;color:#6b7280">关键负责人姓名（采购/决策）</label><input class="crm-in" id="f-key-name" value="${esc(d.key_person_name || "")}" placeholder="采购经理 / 老板姓名" /></div>
+              <div><label style="font-size:12px;color:#6b7280">关键负责人职位</label><input class="crm-in" id="f-key-title" value="${esc(d.key_person_title || "")}" placeholder="Einkaufsleiter / Purchasing Manager" /></div>
+              <div><label style="font-size:12px;color:#6b7280">关键负责人核查状态</label>
+                <select class="crm-in" id="f-key-status">${Object.entries(KEY_PERSON_LABEL).map(([k, v]) => `<option value="${k}" ${(d.key_person_status || "unchecked") === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+              <div><label style="font-size:12px;color:#6b7280">关键负责人直联邮箱（公开可得）</label><input class="crm-in" id="f-key-email" value="${esc(d.key_person_email || "")}" /></div>
+              <div><label style="font-size:12px;color:#6b7280">关键负责人直联电话</label><input class="crm-in" id="f-key-phone" value="${esc(d.key_person_phone || "")}" /></div>
+              <div><label style="font-size:12px;color:#6b7280">关键负责人信息来源链接</label><input class="crm-in" id="f-key-source" value="${esc(d.key_person_source || "")}" placeholder="企业登记/年报/官网团队页/展会名录链接" /></div>
+              <div><label style="font-size:12px;color:#6b7280">关键负责人备注（未找到写查过哪些来源/原因）</label><input class="crm-in" id="f-key-note" value="${esc(d.key_person_note || "")}" /></div>
+              <div><label style="font-size:12px;color:#6b7280">海关主要来源国</label><input class="crm-in" id="f-customs-origins" value="${esc(d.customs_origin_countries || "")}" placeholder="如 China / Vietnam" /></div>
+              <div><label style="font-size:12px;color:#6b7280">海关主要供应商</label><input class="crm-in" id="f-customs-suppliers" value="${esc(d.customs_main_suppliers || "")}" /></div>
+              <div><label style="font-size:12px;color:#6b7280">海关货量/金额</label><input class="crm-in" id="f-customs-volume" value="${esc(d.customs_volume || "")}" placeholder="如 近12月 24 柜 / 约 €120万" /></div>
+              <div><label style="font-size:12px;color:#6b7280">海关记录明细</label><input class="crm-in" id="f-customs-detail" value="${esc(d.customs_detail || "")}" placeholder="频次、品类、港口等明细；不公开写明原因" /></div>
+            </div>
+            <div style="margin-top:10px"><label style="font-size:12px;color:#6b7280">上游供应商 / 合作方</label><textarea class="crm-ta" id="f-upstream" rows="2" placeholder="他的供应商、代工厂、上游合作方（查不到注明查过哪些来源）">${esc(d.upstream_partners || "")}</textarea></div>
+            <div style="margin-top:10px"><label style="font-size:12px;color:#6b7280">下游客户 / 分销渠道</label><textarea class="crm-ta" id="f-downstream" rows="2" placeholder="他的客户、分销商、零售渠道、终端行业">${esc(d.downstream_customers || "")}</textarea></div>
           </div>
           <div style="margin-top:10px"><label style="font-size:12px;color:#6b7280">备注</label><textarea class="crm-ta" id="f-notes" rows="3">${esc(d.notes)}</textarea></div>
           <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px">
@@ -1356,7 +1450,22 @@
         customs_status: document.getElementById("f-customs-status").value,
         customs_import_count_12m: document.getElementById("f-customs-count").value === "" ? -1 : Number(document.getElementById("f-customs-count").value),
         customs_last_import_at: document.getElementById("f-customs-last").value.trim(),
-        customs_source: document.getElementById("f-customs-source").value.trim()
+        customs_source: document.getElementById("f-customs-source").value.trim(),
+        lead_library: document.getElementById("f-library").value,
+        legal_representative: document.getElementById("f-legal-rep").value.trim(),
+        key_person_name: document.getElementById("f-key-name").value.trim(),
+        key_person_title: document.getElementById("f-key-title").value.trim(),
+        key_person_status: document.getElementById("f-key-status").value,
+        key_person_email: document.getElementById("f-key-email").value.trim(),
+        key_person_phone: document.getElementById("f-key-phone").value.trim(),
+        key_person_source: document.getElementById("f-key-source").value.trim(),
+        key_person_note: document.getElementById("f-key-note").value.trim(),
+        customs_origin_countries: document.getElementById("f-customs-origins").value.trim(),
+        customs_main_suppliers: document.getElementById("f-customs-suppliers").value.trim(),
+        customs_volume: document.getElementById("f-customs-volume").value.trim(),
+        customs_detail: document.getElementById("f-customs-detail").value.trim(),
+        upstream_partners: document.getElementById("f-upstream").value.trim(),
+        downstream_customers: document.getElementById("f-downstream").value.trim()
       };
       if (!payload.company) return toast("请填写公司名称", true);
       try {

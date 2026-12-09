@@ -88,7 +88,7 @@ export async function onRequestPut(context) {
       if (!lead) {
         const owner = (context.data && context.data.user && context.data.user.name) || CRM_USERS[0].name;
         const domain = email.split("@")[1] || "";
-        const res = await env.DB.prepare(`INSERT INTO crm_leads (company, email, website, language, business_type, source, muse_channel, owner, status, notes) VALUES (?,?,?,?,?,?,?,?,?,?)`)
+        const res = await env.DB.prepare(`INSERT INTO crm_leads (company, email, website, language, business_type, source, muse_channel, owner, status, notes, lead_library) VALUES (?,?,?,?,?,?,?,?,?,?, 'scraped')`)
           .bind(domain || "订阅客户", email, domain ? "https://"+domain : "", String(sub.lang||"en").slice(0,8), "官网订阅", "subscriber", "subscriber", owner, "new", "由订阅名单转入，来源页面：" + String(sub.page||"")).run();
         lead = { id: res.meta.last_row_id };
       }

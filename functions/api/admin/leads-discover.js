@@ -1,5 +1,5 @@
 import { jsonResponse } from "../_utils.js";
-import { inferLanguageFromCountry } from "./leads.js";
+import { inferLanguageFromCountry, ensureLeadLibraries } from "./leads.js";
 
 const EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
 const IGNORE_EMAIL_RE = /(@example\.|@sentry\.|@wixpress\.|@wordpress\.|\.png$|\.jpg$|\.svg$|\.webp$|noreply@|no-reply@)/i;
@@ -142,6 +142,7 @@ export async function onRequestPost(context) {
   try {
     // 1. Sync passive website inquiries into crm_leads (deduped)
     if (mode === "sync_inquiries") {
+      await ensureLeadLibraries(env);
       const { results } = await env.DB.prepare(
         `SELECT id, name, email, phone, message, lang, ip_country, status FROM inquiries WHERE status != 'spam' ORDER BY id DESC LIMIT 200`
       ).all();
@@ -155,8 +156,8 @@ export async function onRequestPost(context) {
         const country = String(r.ip_country || "").trim();
         const lang = inferLanguageFromCountry(country, r.lang);
         await env.DB.prepare(
-          `INSERT INTO crm_leads (company, contact, email, phone, country, language, business_type, source, status, notes)
-           VALUES (?, ?, ?, ?, ?, ?, 'Website Inquiry', 'website_inquiry', ?, ?)`
+          `INSERT INTO crm_leads (company, contact, email, phone, country, language, business_type, source, status, notes, lead_library)
+           VALUES (?, ?, ?, ?, ?, ?, 'Website Inquiry', 'website_inquiry', ?, ?, ?)`
         ).bind(
           r.name || email.split("@")[0],
           r.name || "",
@@ -165,7 +166,8 @@ export async function onRequestPost(context) {
           country,
           lang,
           r.status === "replied" ? "replied" : "new",
-          String(r.message || "").slice(0, 1000)
+          String(r.message || "").slice(0, 1000),
+          r.status === "replied" ? "key" : "scraped"
         ).run();
         inserted += 1;
       }
