@@ -1,10 +1,11 @@
 import { jsonResponse } from "../_utils.js";
 import { CRM_USERS, resolveCrmUser } from "../_auth.js";
+import { ensureColumns, LEAD_EXTRA } from "../_schema.js";
 
 const VALID_STATUS = new Set(["new", "emailed", "replied", "qualified", "won", "bounced", "archived"]);
 const VALID_LANG = new Set(["en", "de", "fr", "es", "pt", "ru", "ar", "zh"]);
 const VALID_OWNERS = new Set(CRM_USERS.map((u) => u.name));
-const VALID_CHANNELS = new Set(["google", "expo", "maps", "tender", "customs", "linkedin", "inquiry", "migration", "manual", ""]);
+const VALID_CHANNELS = new Set(["google", "expo", "maps", "tender", "customs", "linkedin", "inquiry", "subscriber", "migration", "manual", ""]);
 
 const FREE_MAIL_RE = /@(gmail|yahoo|hotmail|outlook|live|qq|163|126|icloud|aol|protonmail|mail|gmx|web)\./i;
 const PROCUREMENT_PREFIX_RE = /^(purchasing|procurement|buyer|buying|einkauf|sourcing|supply|supplychain|product|merchandising|orders|order|import|ek|achats|compras)@/i;
@@ -26,6 +27,7 @@ function normalizeChannel(val, source) {
   if (/linkedin|决策人/.test(s)) return "linkedin";
   if (/google|搜客/.test(s)) return "google";
   if (source === "website_inquiry") return "inquiry";
+  if (source === "subscriber") return "subscriber";
   if (source === "goodjob_migration") return "migration";
   return "";
 }
@@ -268,10 +270,13 @@ export async function onRequestGet(context) {
   const sort = (url.searchParams.get("sort") || "quality").trim();
   const q = (url.searchParams.get("q") || "").trim();
   const format = (url.searchParams.get("format") || "").trim();
+  const limit = Math.max(1, Math.min(1000, Number(url.searchParams.get("limit")) || 1000));
+  const offset = Math.max(0, Number(url.searchParams.get("offset")) || 0);
+  await ensureColumns(env, LEAD_EXTRA);
   const currentUser = (context.data && context.data.user) || CRM_USERS[0];
   const today = new Date().toISOString().slice(0, 10);
 
-  let sql = `SELECT id, company, contact, contact_title, email, phone, whatsapp, website, country, language, business_type, product_tags, source, muse_channel, owner, status, quality_grade, next_follow_at, last_emailed_at, email_count, notes, created_at, updated_at FROM crm_leads WHERE 1=1`;
+  let sql = `SELECT id, company, contact, contact_title, email, phone, whatsapp, website, country, language, business_type, product_tags, source, muse_channel, owner, status, quality_grade, estimated_amount, currency, next_action, lost_reason, next_follow_at, last_emailed_at, email_count, notes, created_at, updated_at FROM crm_leads WHERE 1=1`;
   const binds = [];
 
   if (status && VALID_STATUS.has(status)) {
@@ -295,9 +300,12 @@ export async function onRequestGet(context) {
     const like = `%${q}%`;
     binds.push(like, like, like, like, like, like, like, like);
   }
-  sql += ` ORDER BY id DESC LIMIT 1000`;
+  const countSql = sql.replace(/^SELECT .*? FROM/, "SELECT COUNT(*) AS n FROM");
+  sql += ` ORDER BY id DESC LIMIT ${limit} OFFSET ${offset}`;
 
   try {
+    let totalFiltered = null;
+    try { const c = binds.length ? await env.DB.prepare(countSql).bind(...binds).first() : await env.DB.prepare(countSql).first(); totalFiltered = Number(c && c.n || 0); } catch {}
     const stmt = env.DB.prepare(sql);
     const { results } = binds.length ? await stmt.bind(...binds).all() : await stmt.all();
     let items = (results || []).map(evaluateLeadQuality);
@@ -331,13 +339,13 @@ export async function onRequestGet(context) {
     }
 
     if (format === "csv") {
-      const headers = ["ID", "公司名称", "联系人", "职位", "邮箱", "电话", "WhatsApp", "官网", "国家", "语言", "业务类型", "品类标签", "来源", "获客途径", "负责人", "等级", "综合分", "状态", "已发信数", "下次跟进", "备注", "创建时间"];
+      const headers = ["ID", "公司名称", "联系人", "职位", "邮箱", "电话", "WhatsApp", "官网", "国家", "语言", "业务类型", "品类标签", "来源", "获客途径", "负责人", "等级", "综合分", "状态", "预计金额", "币种", "下一步动作", "丢单/搁置原因", "已发信数", "下次跟进", "备注", "创建时间"];
       const lines = [headers.map(escapeCsvCell).join(",")];
       for (const r of items) {
         lines.push([
           r.id, r.company, r.contact, r.contact_title || "", r.email, r.phone, r.whatsapp, r.website,
           r.country, r.language, r.business_type, r.product_tags || "", r.source, r.muse_channel || "",
-          r.owner || "蒋子文", r.quality_grade, r.quality_score, r.status,
+          r.owner || "蒋子文", r.quality_grade, r.quality_score, r.status, r.estimated_amount || 0, r.currency || "USD", r.next_action || "", r.lost_reason || "",
           r.email_count, r.next_follow_at, r.notes, r.created_at
         ].map(escapeCsvCell).join(","));
       }
@@ -405,9 +413,39 @@ export async function onRequestGet(context) {
       });
     } catch {}
 
+    // #7 高意向管道金额（按币种）+ #8 渠道效果 + #15 场景回复率：SQL 聚合
+    let pipeline = [], channelEffectiveness = [], templateStats = [];
+    try {
+      const pr = await env.DB.prepare(`SELECT COALESCE(NULLIF(currency,''),'USD') AS currency, COUNT(*) AS n, COALESCE(SUM(estimated_amount),0) AS amount FROM crm_leads WHERE status='qualified' GROUP BY currency`).all();
+      pipeline = pr.results || [];
+    } catch {}
+    try {
+      const cr = await env.DB.prepare(`SELECT muse_channel, source, status, COUNT(*) AS n, SUM(CASE WHEN email_count>0 THEN 1 ELSE 0 END) AS emailed FROM crm_leads GROUP BY muse_channel, source, status`).all();
+      const map = {};
+      for (const r of cr.results || []) {
+        const ch = normalizeChannel(r.muse_channel, r.source) || "manual";
+        const m = map[ch] = map[ch] || { channel: ch, total: 0, emailed: 0, replied: 0, qualified: 0, won: 0 };
+        m.total += r.n; m.emailed += Number(r.emailed || 0);
+        if (["replied","qualified","won"].includes(r.status)) m.replied += r.n;
+        if (r.status === "qualified") m.qualified += r.n;
+        if (r.status === "won") m.won += r.n;
+      }
+      channelEffectiveness = Object.values(map).sort((a,b)=>b.total-a.total).map(m=>({...m,
+        replyRate: m.emailed ? Math.round(m.replied/m.emailed*100) : 0,
+        qualifiedRate: m.total ? Math.round(m.qualified/m.total*100) : 0,
+        wonRate: m.total ? Math.round(m.won/m.total*100) : 0 }));
+    } catch {}
+    try {
+      await ensureColumns(env, [["crm_email_logs","stage","TEXT DEFAULT ''"]]);
+      const tr = await env.DB.prepare(`SELECT COALESCE(NULLIF(l.stage,''),'intro') AS stage, COUNT(*) AS sent, COUNT(DISTINCT CASE WHEN ld.status IN ('replied','qualified','won') THEN l.lead_id END) AS replied_leads FROM crm_email_logs l LEFT JOIN crm_leads ld ON ld.id=l.lead_id GROUP BY stage`).all();
+      templateStats = (tr.results || []).map(r=>({...r, replyRate: r.sent ? Math.round(r.replied_leads/r.sent*100) : 0}));
+    } catch {}
+
     return jsonResponse({
       ok: true,
       items,
+      pagination: { limit, offset, returned: items.length, totalFiltered, truncated: totalFiltered !== null && offset + items.length < totalFiltered },
+      pipeline, channelEffectiveness, templateStats,
       stats,
       countries,
       channelStats: channelMap,
@@ -434,6 +472,7 @@ export async function onRequestPost(context) {
     return jsonResponse({ ok: false, error: "invalid_batch_size" }, 400);
   }
 
+  await ensureColumns(env, LEAD_EXTRA);
   const currentUser = (context.data && context.data.user) || CRM_USERS[0];
   const defaultSource = cleanStr(body && body.source, 60) || "manual";
   const defaultOwner = body && body.owner ? resolveCrmUser(body.owner).name : currentUser.name;
@@ -483,6 +522,10 @@ export async function onRequestPost(context) {
       const status = VALID_STATUS.has(raw.status) ? raw.status : "new";
       const nextFollowAt = cleanStr(raw.next_follow_at || raw.nextFollowAt, 30);
       const notes = cleanStr(raw.notes || raw.remark, 2000);
+      const estAmount = Math.max(0, Number(raw.estimated_amount ?? raw.estimatedAmount) || 0);
+      const currency = cleanStr(raw.currency, 8).toUpperCase() || "USD";
+      const nextAction = cleanStr(raw.next_action || raw.nextAction, 200);
+      const lostReason = cleanStr(raw.lost_reason || raw.lostReason, 200);
 
       // Deduplicate globally across all owners by email or normalized website host (if no email or same host with generic email)
       if (email && existingEmails.has(email)) {
@@ -507,11 +550,11 @@ export async function onRequestPost(context) {
       }
 
       const res = await env.DB.prepare(
-        `INSERT INTO crm_leads (company, contact, contact_title, email, phone, whatsapp, website, country, language, business_type, product_tags, source, muse_channel, owner, status, next_follow_at, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO crm_leads (company, contact, contact_title, email, phone, whatsapp, website, country, language, business_type, product_tags, source, muse_channel, owner, status, next_follow_at, notes, estimated_amount, currency, next_action, lost_reason)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         company, contact, contactTitle, email, phone, whatsapp, website, country, language,
-        businessType, evaluated.product_tags, source, museChannel, owner, status, nextFollowAt, notes
+        businessType, evaluated.product_tags, source, museChannel, owner, status, nextFollowAt, notes, estAmount, currency, nextAction, lostReason
       ).run();
 
       inserted += 1;
@@ -588,7 +631,11 @@ export async function onRequestPut(context) {
     }],
     ["status", (v) => (VALID_STATUS.has(String(v || "")) ? String(v) : null)],
     ["next_follow_at", (v) => cleanStr(v, 30)],
-    ["notes", (v) => cleanStr(v, 2000)]
+    ["notes", (v) => cleanStr(v, 2000)],
+    ["estimated_amount", (v) => Math.max(0, Number(v) || 0)],
+    ["currency", (v) => cleanStr(v, 8).toUpperCase() || "USD"],
+    ["next_action", (v) => cleanStr(v, 200)],
+    ["lost_reason", (v) => cleanStr(v, 200)]
   ];
 
   for (const [col, fn] of fields) {
@@ -602,6 +649,7 @@ export async function onRequestPut(context) {
     }
   }
 
+  await ensureColumns(env, LEAD_EXTRA);
   if (!sets.length) return jsonResponse({ ok: true });
   sets.push(`updated_at = datetime('now')`);
   binds.push(id);

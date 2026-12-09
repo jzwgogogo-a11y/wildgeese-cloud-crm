@@ -1,5 +1,7 @@
 import { jsonResponse } from "../_utils.js";
 import { CRM_USERS } from "../_auth.js";
+import { ensureColumns } from "../_schema.js";
+const TPL_EXTRA=[["crm_user_settings","templates_json","TEXT DEFAULT '{}'"]];
 
 const DEFAULTS = {
   sender_email: "sales@mail.wildgeeseworkwear.com",
@@ -9,9 +11,10 @@ const DEFAULTS = {
 };
 
 export async function getUserMailSettings(env, userId) {
+  await ensureColumns(env, TPL_EXTRA);
   try {
     const row = await env.DB.prepare(
-      `SELECT user_id, sender_email, sender_name, whatsapp, phone, updated_at FROM crm_user_settings WHERE user_id = ?`
+      `SELECT user_id, sender_email, sender_name, whatsapp, phone, templates_json, updated_at FROM crm_user_settings WHERE user_id = ?`
     ).bind(userId).first();
     if (row) {
       return {
@@ -20,13 +23,14 @@ export async function getUserMailSettings(env, userId) {
         sender_name: row.sender_name || DEFAULTS.sender_name,
         whatsapp: row.whatsapp || DEFAULTS.whatsapp,
         phone: row.phone || DEFAULTS.phone,
+        templates: (() => { try { return JSON.parse(row.templates_json || "{}"); } catch { return {}; } })(),
         updated_at: row.updated_at || ""
       };
     }
   } catch {
     // Table may not exist yet in edge case; fall back to defaults
   }
-  return { user_id: userId, ...DEFAULTS, updated_at: "" };
+  return { user_id: userId, ...DEFAULTS, templates: {}, updated_at: "" };
 }
 
 export async function onRequestGet(context) {
@@ -58,7 +62,7 @@ export async function onRequestPut(context) {
     return jsonResponse({ ok: false, error: "invalid_json" }, 400);
   }
 
-  const senderEmail = String(body.sender_email || "").trim().toLowerCase().slice(0, 180);
+  const senderEmail = String(body.sender_email ?? "").trim().toLowerCase().slice(0, 180);
   const senderName = String(body.sender_name || "").trim().slice(0, 120) || DEFAULTS.sender_name;
   const whatsapp = String(body.whatsapp || "").trim().slice(0, 80);
   const phone = String(body.phone || "").trim().slice(0, 80);
@@ -67,17 +71,33 @@ export async function onRequestPut(context) {
     return jsonResponse({ ok: false, error: "invalid_email", message: "发件邮箱格式不正确" }, 400);
   }
 
+  await ensureColumns(env, TPL_EXTRA);
+  const cur = await getUserMailSettings(env, currentUser.id);
+  const effEmail = senderEmail || cur.sender_email;
+  const effName = body.sender_name ? senderName : cur.sender_name;
+  const effWa = body.whatsapp !== undefined ? whatsapp : cur.whatsapp;
+  const effPhone = body.phone !== undefined ? phone : cur.phone;
+  let templates = cur.templates || {};
+  if (body.templates && typeof body.templates === "object") {
+    templates = {};
+    for (const [k, v] of Object.entries(body.templates).slice(0, 30)) {
+      if (!/^(intro|followup|sample)_(en|de|fr|es|pt|ru|ar|zh)$/.test(k) || !v) continue;
+      const subject = String(v.subject || "").slice(0, 200), tplBody = String(v.body || "").slice(0, 8000);
+      if (subject || tplBody) templates[k] = { subject, body: tplBody };
+    }
+  }
   try {
     await env.DB.prepare(
-      `INSERT INTO crm_user_settings (user_id, sender_email, sender_name, whatsapp, phone, updated_at)
-       VALUES (?, ?, ?, ?, ?, datetime('now'))
+      `INSERT INTO crm_user_settings (user_id, sender_email, sender_name, whatsapp, phone, templates_json, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
        ON CONFLICT(user_id) DO UPDATE SET
          sender_email = excluded.sender_email,
          sender_name = excluded.sender_name,
          whatsapp = excluded.whatsapp,
          phone = excluded.phone,
+         templates_json = excluded.templates_json,
          updated_at = datetime('now')`
-    ).bind(currentUser.id, senderEmail || DEFAULTS.sender_email, senderName, whatsapp, phone).run();
+    ).bind(currentUser.id, effEmail, effName, effWa, effPhone, JSON.stringify(templates)).run();
 
     const settings = await getUserMailSettings(env, currentUser.id);
     return jsonResponse({ ok: true, settings });

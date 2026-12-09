@@ -1,6 +1,7 @@
 import { jsonResponse } from "../_utils.js";
 import { inferLanguageFromCountry } from "./leads.js";
 import { getUserMailSettings } from "./crm-settings.js";
+import { ensureColumns } from "../_schema.js";
 
 function buildSignature(settings) {
   const name = (settings && settings.sender_name) || "WILD GEESE Workwear";
@@ -359,11 +360,12 @@ export async function onRequestGet(context) {
   const userSettings = await getUserMailSettings(env, userId);
   const fromEmail = userSettings.sender_email || (env && env.OUTREACH_FROM_EMAIL) || "sales@mail.wildgeeseworkwear.com";
 
+  await ensureColumns(env, [["crm_email_logs","stage","TEXT DEFAULT ''"]]);
   try {
     let logs = [];
     if (leadId && Number.isInteger(leadId)) {
       const res = await env.DB.prepare(
-        `SELECT id, lead_id, to_email, from_email, language, subject, body, status, operator, created_at
+        `SELECT id, lead_id, to_email, from_email, language, subject, body, status, operator, created_at, stage
          FROM crm_email_logs WHERE lead_id = ? ORDER BY id DESC LIMIT 30`
       ).bind(leadId).all();
       logs = res.results || [];
@@ -403,7 +405,12 @@ export async function onRequestPost(context) {
   const userSettings = await getUserMailSettings(env, userId);
 
   if (action === "draft") {
-    const draft = buildLocalizedDraft(lead, lang, stage, userSettings);
+    let draft = buildLocalizedDraft(lead, lang, stage, userSettings);
+    const tpl = userSettings.templates && userSettings.templates[stage + "_" + lang];
+    if (tpl && (tpl.subject || tpl.body)) {
+      const fill = (t) => String(t || "").replaceAll("{company}", lead.company || "").replaceAll("{contact}", lead.contact || "").replaceAll("{sender_name}", userSettings.sender_name || "").replaceAll("{country}", lead.country || "");
+      draft = { ...draft, subject: tpl.subject ? fill(tpl.subject) : draft.subject, body: tpl.body ? fill(tpl.body) : draft.body, customTemplate: true };
+    }
     return jsonResponse({ ok: true, draft, to: lead.email || "", fromEmail: userSettings.sender_email });
   }
 
@@ -424,10 +431,11 @@ export async function onRequestPost(context) {
     const followDays = prevCount === 0 ? 3 : prevCount === 1 ? 7 : 14;
     const nextFollow = new Date(Date.now() + followDays * 86400 * 1000).toISOString().slice(0, 10);
 
+    await ensureColumns(env, [["crm_email_logs","stage","TEXT DEFAULT ''"]]);
     await env.DB.prepare(
-      `INSERT INTO crm_email_logs (lead_id, to_email, from_email, language, subject, body, status, operator)
-       VALUES (?, ?, ?, ?, ?, ?, 'sent', ?)`
-    ).bind(leadId, toEmail, fromAddr, lang, subject, emailBody, operator).run();
+      `INSERT INTO crm_email_logs (lead_id, to_email, from_email, language, subject, body, status, operator, stage)
+       VALUES (?, ?, ?, ?, ?, ?, 'sent', ?, ?)`
+    ).bind(leadId, toEmail, fromAddr, lang, subject, emailBody, operator, stage).run();
     await env.DB.prepare(
       `UPDATE crm_leads SET status = CASE WHEN status = 'new' THEN 'emailed' ELSE status END,
        language = ?, email_count = email_count + 1, last_emailed_at = datetime('now'),
