@@ -1,10 +1,18 @@
 import { jsonResponse } from "../_utils.js";
 import { inferLanguageFromCountry } from "./leads.js";
+import { getUserMailSettings } from "./crm-settings.js";
 
-const SIGNATURE = [
-  "WILD GEESE Workwear (BSCI · OEKO-TEX 100)",
-  "https://wildgeeseworkwear.com | WhatsApp: +86 18552709488"
-].join("\n");
+function buildSignature(settings) {
+  const name = (settings && settings.sender_name) || "WILD GEESE Workwear";
+  const wa = (settings && settings.whatsapp) || "+86 18552709488";
+  const phone = (settings && settings.phone) || "";
+  const contactLine = [
+    "https://wildgeeseworkwear.com",
+    wa ? `WhatsApp: ${wa}` : "",
+    phone && phone !== wa ? `Tel: ${phone}` : ""
+  ].filter(Boolean).join(" | ");
+  return `${name} (BSCI · OEKO-TEX 100)\n${contactLine}`;
+}
 
 function greetingFor(lead, lang) {
   const contact = String(lead.contact || "").trim();
@@ -39,7 +47,8 @@ function angleContext(lead) {
  * - followup: 3 天跟进（超短 3 句，不重复自我介绍）
  * - sample: 样品与报价推进（适合高意向/已回复，直给 MOQ 100 + 打样）
  */
-function buildLocalizedDraft(lead, lang, stage = "intro") {
+function buildLocalizedDraft(lead, lang, stage = "intro", settings = null) {
+  const SIGNATURE = buildSignature(settings);
   const company = String(lead.company || "your company").trim();
   const greet = greetingFor(lead, lang);
   const ctx = angleContext(lead);
@@ -346,7 +355,9 @@ export async function onRequestGet(context) {
   const { request, env } = context;
   const url = new URL(request.url);
   const leadId = Number(url.searchParams.get("leadId"));
-  const fromEmail = (env && env.OUTREACH_FROM_EMAIL) || "sales@mail.wildgeeseworkwear.com";
+  const userId = (context.data && context.data.user && context.data.user.id) || "jiangziwen";
+  const userSettings = await getUserMailSettings(env, userId);
+  const fromEmail = userSettings.sender_email || (env && env.OUTREACH_FROM_EMAIL) || "sales@mail.wildgeeseworkwear.com";
 
   try {
     let logs = [];
@@ -388,9 +399,12 @@ export async function onRequestPost(context) {
     ? body.stage
     : (lead.email_count > 0 ? "followup" : "intro");
 
+  const userId = (context.data && context.data.user && context.data.user.id) || "jiangziwen";
+  const userSettings = await getUserMailSettings(env, userId);
+
   if (action === "draft") {
-    const draft = buildLocalizedDraft(lead, lang, stage);
-    return jsonResponse({ ok: true, draft, to: lead.email || "" });
+    const draft = buildLocalizedDraft(lead, lang, stage, userSettings);
+    return jsonResponse({ ok: true, draft, to: lead.email || "", fromEmail: userSettings.sender_email });
   }
 
   if (action === "log_manual") {
@@ -404,7 +418,7 @@ export async function onRequestPost(context) {
       return jsonResponse({ ok: false, error: "subject_and_body_required" }, 400);
     }
 
-    const fromAddr = (env && env.OUTREACH_FROM_EMAIL) || "sales@mail.wildgeeseworkwear.com";
+    const fromAddr = userSettings.sender_email || (env && env.OUTREACH_FROM_EMAIL) || "sales@mail.wildgeeseworkwear.com";
     const operator = (context.data && context.data.user && context.data.user.name) || "蒋子文";
     const nextFollow = new Date(Date.now() + 3 * 86400 * 1000).toISOString().slice(0, 10);
 

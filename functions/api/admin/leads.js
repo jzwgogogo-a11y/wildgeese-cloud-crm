@@ -4,6 +4,41 @@ import { CRM_USERS, resolveCrmUser } from "../_auth.js";
 const VALID_STATUS = new Set(["new", "emailed", "replied", "qualified", "won", "archived"]);
 const VALID_LANG = new Set(["en", "de", "fr", "es", "pt", "ru", "ar", "zh"]);
 const VALID_OWNERS = new Set(CRM_USERS.map((u) => u.name));
+const FREE_MAIL_RE = /@(gmail|yahoo|hotmail|outlook|live|qq|163|126|icloud|aol|protonmail|mail)\./i;
+const HIGH_VALUE_MARKET_RE = /germany|france|uk|united kingdom|usa|united states|canada|australia|netherlands|switzerland|austria|sweden|norway|denmark|belgium|spain|italy|qatar|uae|emirates|saudi|singapore|kuwait|oman|德|法|英|美|澳|欧|卡塔尔|沙特|阿联酋/i;
+
+function evaluateLeadQuality(row) {
+  const email = String(row.email || "").trim().toLowerCase();
+  const isCorpEmail = Boolean(email) && !FREE_MAIL_RE.test(email);
+  const contact = String(row.contact || "").trim();
+  const hasContact = Boolean(contact) && !/^(待维护|fax|phone|admin|info|sales|team|-|—)$/i.test(contact);
+  const biz = `${row.business_type || ""} ${row.notes || ""}`;
+  const isCoreBiz = /distributor|importer|wholesaler|private label|own-brand|oem|odm|workwear|ppe|safety|劳保|工装|经销|进口|贴牌|自有品牌/i.test(biz);
+  const isPrivateLabel = /private label|own-brand|oem|odm|manufacturer|自有品牌|贴牌/i.test(biz);
+  const hasWebsite = Boolean(String(row.website || "").trim());
+  const isHighMarket = HIGH_VALUE_MARKET_RE.test(String(row.country || ""));
+
+  let score = 0;
+  if (isCorpEmail) score += 30;
+  else if (email) score += 10;
+  if (hasContact) score += 25;
+  if (isCoreBiz) score += 25;
+  if (hasWebsite) score += 10;
+  if (isHighMarket) score += 10;
+
+  const autoGrade = score >= 75 ? "A" : score >= 50 ? "B" : "C";
+  const manual = String(row.quality_grade || "").trim().toUpperCase();
+  const grade = ["A", "B", "C"].includes(manual) ? manual : autoGrade;
+  return {
+    ...row,
+    quality_score: score,
+    quality_grade: grade,
+    quality_manual: manual,
+    is_corp_email: isCorpEmail,
+    has_contact: hasContact,
+    is_private_label: isPrivateLabel
+  };
+}
 
 export function inferLanguageFromCountry(country, explicitLang) {
   const lang = String(explicitLang || "").trim().toLowerCase();
@@ -50,11 +85,16 @@ export async function onRequestGet(context) {
   const country = (url.searchParams.get("country") || "").trim();
   const source = (url.searchParams.get("source") || "").trim();
   const owner = (url.searchParams.get("owner") || "").trim();
+  const quality = (url.searchParams.get("quality") || "").trim().toUpperCase();
+  const corpEmailOnly = url.searchParams.get("corpEmail") === "1";
+  const hasContactOnly = url.searchParams.get("hasContact") === "1";
+  const privateLabelOnly = url.searchParams.get("privateLabel") === "1";
+  const sort = (url.searchParams.get("sort") || "quality").trim();
   const q = (url.searchParams.get("q") || "").trim();
   const format = (url.searchParams.get("format") || "").trim();
   const currentUser = (context.data && context.data.user) || CRM_USERS[0];
 
-  let sql = `SELECT id, company, contact, email, phone, whatsapp, website, country, language, business_type, source, owner, status, next_follow_at, last_emailed_at, email_count, notes, created_at, updated_at FROM crm_leads WHERE 1=1`;
+  let sql = `SELECT id, company, contact, email, phone, whatsapp, website, country, language, business_type, source, owner, status, quality_grade, next_follow_at, last_emailed_at, email_count, notes, created_at, updated_at FROM crm_leads WHERE 1=1`;
   const binds = [];
 
   if (status && VALID_STATUS.has(status)) {
@@ -83,7 +123,18 @@ export async function onRequestGet(context) {
   try {
     const stmt = env.DB.prepare(sql);
     const { results } = binds.length ? await stmt.bind(...binds).all() : await stmt.all();
-    const items = results || [];
+    let items = (results || []).map(evaluateLeadQuality);
+
+    if (["A", "B", "C"].includes(quality)) {
+      items = items.filter((it) => it.quality_grade === quality);
+    }
+    if (corpEmailOnly) items = items.filter((it) => it.is_corp_email);
+    if (hasContactOnly) items = items.filter((it) => it.has_contact);
+    if (privateLabelOnly) items = items.filter((it) => it.is_private_label);
+
+    if (sort === "quality") {
+      items.sort((a, b) => (b.quality_score - a.quality_score) || (b.id - a.id));
+    }
 
     if (format === "csv") {
       const headers = ["ID", "公司名称", "联系人", "邮箱", "电话", "WhatsApp", "官网", "国家", "语言", "业务类型", "来源", "负责人", "状态", "已发信数", "下次跟进", "备注", "创建时间"];
@@ -107,16 +158,17 @@ export async function onRequestGet(context) {
 
     // Aggregate summary across all leads
     const allRes = await env.DB.prepare(
-      `SELECT status, country, next_follow_at FROM crm_leads`
+      `SELECT status, country, next_follow_at, email, contact, business_type, notes, website, quality_grade FROM crm_leads`
     ).all();
-    const allRows = allRes.results || [];
+    const allRows = (allRes.results || []).map(evaluateLeadQuality);
     const today = new Date().toISOString().slice(0, 10);
-    const stats = { total: allRows.length, newCount: 0, emailedCount: 0, repliedCount: 0, dueFollowCount: 0 };
+    const stats = { total: allRows.length, newCount: 0, emailedCount: 0, repliedCount: 0, dueFollowCount: 0, qualityACount: 0 };
     const countryMap = {};
     for (const r of allRows) {
       if (r.status === "new") stats.newCount += 1;
       else if (r.status === "emailed") stats.emailedCount += 1;
       else if (r.status === "replied" || r.status === "qualified" || r.status === "won") stats.repliedCount += 1;
+      if (r.quality_grade === "A") stats.qualityACount += 1;
       if (r.next_follow_at && r.next_follow_at <= today && r.status !== "won" && r.status !== "archived") {
         stats.dueFollowCount += 1;
       }
@@ -227,6 +279,10 @@ export async function onRequestPut(context) {
     ["language", (v) => (VALID_LANG.has(String(v || "").toLowerCase()) ? String(v).toLowerCase() : "en")],
     ["business_type", (v) => cleanStr(v, 200)],
     ["owner", (v) => resolveCrmUser(v).name],
+    ["quality_grade", (v) => {
+      const g = String(v || "").trim().toUpperCase();
+      return ["A", "B", "C"].includes(g) ? g : "";
+    }],
     ["status", (v) => (VALID_STATUS.has(String(v || "")) ? String(v) : null)],
     ["next_follow_at", (v) => cleanStr(v, 30)],
     ["notes", (v) => cleanStr(v, 2000)]

@@ -36,12 +36,18 @@
     statusFilter: "",
     countryFilter: "",
     ownerFilter: "",
+    qualityFilter: "",
+    corpEmailOnly: false,
+    hasContactOnly: false,
+    privateLabelOnly: false,
+    sortBy: "quality",
     q: "",
     items: [],
-    stats: { total: 0, newCount: 0, emailedCount: 0, repliedCount: 0, dueFollowCount: 0 },
+    stats: { total: 0, newCount: 0, emailedCount: 0, repliedCount: 0, dueFollowCount: 0, qualityACount: 0 },
     countries: [],
     currentUser: { id: "jiangziwen", name: "蒋子文" },
     users: [{ id: "jiangziwen", name: "蒋子文" }, { id: "chenbohan", name: "陈波含" }],
+    mailSettings: null,
     discoverItems: [],
     activeLead: null,
     draftLang: "en",
@@ -118,6 +124,12 @@
       #crm .crm-lang-bar { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0 14px; }
       #crm .crm-lang-btn { padding:5px 10px; border-radius:999px; border:1px solid #e5e7eb; background:#fff; font-size:12px; font-weight:600; cursor:pointer; }
       #crm .crm-lang-btn.on { background:#111827; border-color:#111827; color:#fff; }
+      #crm .crm-qbar { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+      #crm .crm-qchip { padding:5px 11px; border-radius:999px; border:1px solid #e5e7eb; background:#fff; color:#374151; font-size:12px; font-weight:600; cursor:pointer; }
+      #crm .crm-qchip.on { background:#fff7ed; border-color:#ea580c; color:#c2410c; }
+      #crm .crm-grade-a { background:#fef3c7; color:#92400e; border:1px solid #fcd34d; }
+      #crm .crm-grade-b { background:#eff6ff; color:#1d4ed8; }
+      #crm .crm-grade-c { background:#f3f4f6; color:#6b7280; }
       #crm .crm-code { background:#f9fafb; border:1px solid #e5e7eb; border-radius:8px; padding:12px; font-size:12px; white-space:pre-wrap; word-break:break-word; font-family:ui-monospace,Consolas,monospace; max-height:260px; overflow:auto; }
     `;
     document.head.appendChild(style);
@@ -128,6 +140,11 @@
     if (crmState.statusFilter) params.set("status", crmState.statusFilter);
     if (crmState.countryFilter) params.set("country", crmState.countryFilter);
     if (crmState.ownerFilter) params.set("owner", crmState.ownerFilter);
+    if (crmState.qualityFilter) params.set("quality", crmState.qualityFilter);
+    if (crmState.corpEmailOnly) params.set("corpEmail", "1");
+    if (crmState.hasContactOnly) params.set("hasContact", "1");
+    if (crmState.privateLabelOnly) params.set("privateLabel", "1");
+    if (crmState.sortBy) params.set("sort", crmState.sortBy);
     if (crmState.q) params.set("q", crmState.q);
     try {
       const data = await apiJson(`/api/admin/leads?${params.toString()}`);
@@ -173,7 +190,7 @@
 
       <div class="panel stats" style="margin-bottom:16px">
         <div class="stat"><div class="stat-l">总线索</div><div class="stat-v"><span>${s.total}</span><small>家</small></div></div>
-        <div class="stat"><div class="stat-l">待发开发信</div><div class="stat-v"><span>${s.newCount}</span><small>家</small></div></div>
+        <div class="stat"><div class="stat-l">★ A 级优质客户</div><div class="stat-v"><span style="color:#b45309">${s.qualityACount || 0}</span><small>家</small></div></div>
         <div class="stat"><div class="stat-l">已发开发信</div><div class="stat-v"><span>${s.emailedCount}</span><small>家</small></div></div>
         <div class="stat"><div class="stat-l">待跟进提醒</div><div class="stat-v"><span>${s.dueFollowCount}</span><small>家</small></div></div>
       </div>
@@ -182,6 +199,7 @@
         <button type="button" class="crm-tab ${crmState.tab === "list" ? "on" : ""}" data-crm-tab="list">线索库（${s.total}）</button>
         <button type="button" class="crm-tab ${crmState.tab === "discover" ? "on" : ""}" data-crm-tab="discover">云端搜客 & 抓邮箱</button>
         <button type="button" class="crm-tab ${crmState.tab === "muse" ? "on" : ""}" data-crm-tab="muse">Muse 日常获客对接</button>
+        <button type="button" class="crm-tab ${crmState.tab === "settings" ? "on" : ""}" data-crm-tab="settings">发信邮箱与签名</button>
       </div>
 
       <div id="crm-body"></div>
@@ -225,7 +243,8 @@
     const bodyEl = document.getElementById("crm-body");
     if (crmState.tab === "list") renderListTab(bodyEl);
     else if (crmState.tab === "discover") renderDiscoverTab(bodyEl);
-    else renderMuseTab(bodyEl);
+    else if (crmState.tab === "muse") renderMuseTab(bodyEl);
+    else renderSettingsTab(bodyEl);
   }
 
   function renderListTab(container) {
@@ -238,9 +257,15 @@
           const st = STATUS_LABEL[item.status] || { text: item.status || "待发信", cls: "" };
           const langText = LANG_LABEL[item.language] || item.language || "EN";
           const srcText = SOURCE_LABEL[item.source] || item.source || "手动";
+          const qGrade = item.quality_grade || "B";
+          const qCls = qGrade === "A" ? "crm-grade-a" : qGrade === "B" ? "crm-grade-b" : "crm-grade-c";
+          const qText = qGrade === "A" ? `★ A级优质 · ${item.quality_score || 0}分` : `${qGrade}级 · ${item.quality_score || 0}分`;
           return `<tr>
             <td>
-              <div style="font-weight:600;color:#111827">${esc(item.company)}</div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span style="font-weight:600;color:#111827">${esc(item.company)}</span>
+                <span class="crm-pill ${qCls}">${esc(qText)}</span>
+              </div>
               ${item.website ? `<a href="${esc(item.website)}" target="_blank" rel="noopener" style="font-size:12px;color:#2563eb;text-decoration:none">${esc(item.website.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</a>` : ""}
               ${item.business_type ? `<div style="font-size:12px;color:#6b7280;margin-top:2px">${esc(item.business_type)}</div>` : ""}
             </td>
@@ -269,6 +294,14 @@
       : `<tr><td colspan="6" style="text-align:center;padding:32px;color:#9ca3af">暂无线索，可点击上方「+ 新增线索」「导入 CSV / JSON」或切到「云端搜客」</td></tr>`;
 
     container.innerHTML = `
+      <div class="crm-qbar">
+        <span style="font-size:12px;color:#6b7280;font-weight:600">优质客户筛选：</span>
+        <button type="button" class="crm-qchip ${crmState.qualityFilter === "A" ? "on" : ""}" id="q-grade-a">★ 只看 A 级优质（${crmState.stats.qualityACount || 0}）</button>
+        <button type="button" class="crm-qchip ${crmState.corpEmailOnly ? "on" : ""}" id="q-corp">仅企业域名邮箱</button>
+        <button type="button" class="crm-qchip ${crmState.hasContactOnly ? "on" : ""}" id="q-contact">仅含决策人姓名</button>
+        <button type="button" class="crm-qchip ${crmState.privateLabelOnly ? "on" : ""}" id="q-pl">仅自有品牌/贴牌</button>
+        ${(crmState.qualityFilter || crmState.corpEmailOnly || crmState.hasContactOnly || crmState.privateLabelOnly) ? `<button type="button" class="crm-btn" id="q-reset" style="padding:4px 9px;font-size:11px">清空筛选</button>` : ""}
+      </div>
       <div class="crm-bar">
         <input id="crm-q" placeholder="搜索公司、邮箱、联系人、备注..." value="${esc(crmState.q)}" />
         <select id="crm-status-sel">
@@ -286,6 +319,10 @@
         <select id="crm-country-sel">
           <option value="">全部国家</option>
           ${countryOpts}
+        </select>
+        <select id="crm-sort-sel">
+          <option value="quality" ${crmState.sortBy === "quality" ? "selected" : ""}>按优质度排序</option>
+          <option value="newest" ${crmState.sortBy === "newest" ? "selected" : ""}>按最新加入排序</option>
         </select>
         <button type="button" class="crm-btn" id="crm-search-btn">筛选</button>
       </div>
@@ -311,12 +348,40 @@
       crmState.statusFilter = document.getElementById("crm-status-sel").value;
       crmState.ownerFilter = document.getElementById("crm-owner-sel").value;
       crmState.countryFilter = document.getElementById("crm-country-sel").value;
+      crmState.sortBy = document.getElementById("crm-sort-sel").value;
       loadLeads();
     };
+    document.getElementById("q-grade-a").addEventListener("click", () => {
+      crmState.qualityFilter = crmState.qualityFilter === "A" ? "" : "A";
+      loadLeads();
+    });
+    document.getElementById("q-corp").addEventListener("click", () => {
+      crmState.corpEmailOnly = !crmState.corpEmailOnly;
+      loadLeads();
+    });
+    document.getElementById("q-contact").addEventListener("click", () => {
+      crmState.hasContactOnly = !crmState.hasContactOnly;
+      loadLeads();
+    });
+    document.getElementById("q-pl").addEventListener("click", () => {
+      crmState.privateLabelOnly = !crmState.privateLabelOnly;
+      loadLeads();
+    });
+    const resetBtn = document.getElementById("q-reset");
+    if (resetBtn) {
+      resetBtn.addEventListener("click", () => {
+        crmState.qualityFilter = "";
+        crmState.corpEmailOnly = false;
+        crmState.hasContactOnly = false;
+        crmState.privateLabelOnly = false;
+        loadLeads();
+      });
+    }
     document.getElementById("crm-search-btn").addEventListener("click", doFilter);
     document.getElementById("crm-status-sel").addEventListener("change", doFilter);
     document.getElementById("crm-owner-sel").addEventListener("change", doFilter);
     document.getElementById("crm-country-sel").addEventListener("change", doFilter);
+    document.getElementById("crm-sort-sel").addEventListener("change", doFilter);
     document.getElementById("crm-q").addEventListener("keydown", (e) => { if (e.key === "Enter") doFilter(); });
 
     container.querySelectorAll("[data-outreach-id]").forEach((b) => {
@@ -533,6 +598,62 @@ Body:
     document.getElementById("open-import-from-muse").addEventListener("click", openImportModal);
   }
 
+  async function renderSettingsTab(container) {
+    container.innerHTML = `<div class="crm-card"><p class="sub">正在加载当前账号（${esc(crmState.currentUser.name)}）的发信邮箱设置...</p></div>`;
+    try {
+      const res = await apiJson("/api/admin/crm-settings");
+      const st = res.settings || {};
+      container.innerHTML = `
+        <div class="crm-card" style="max-width:620px">
+          <h3>发信邮箱与开发信签名设置（当前账号：${esc(crmState.currentUser.name)}）</h3>
+          <p class="sub">蒋子文与陈波含各自独立保存自己的发件邮箱、落款署名和联系方式，互不覆盖。保存后，点「写开发信」会自动带入你的发件身份与签名。</p>
+          <div style="display:grid;gap:12px">
+            <div>
+              <label style="font-size:12px;color:#6b7280;font-weight:600">发件邮箱</label>
+              <input class="crm-in" id="set-email" value="${esc(st.sender_email || "sales@mail.wildgeeseworkwear.com")}" placeholder="sales@mail.wildgeeseworkwear.com" />
+            </div>
+            <div>
+              <label style="font-size:12px;color:#6b7280;font-weight:600">落款署名（发给客户看的英文/品牌名）</label>
+              <input class="crm-in" id="set-name" value="${esc(st.sender_name || "Wild Geese Workwear")}" placeholder="例如：Jason · WILD GEESE Workwear" />
+            </div>
+            <div class="crm-grid-2">
+              <div>
+                <label style="font-size:12px;color:#6b7280;font-weight:600">WhatsApp</label>
+                <input class="crm-in" id="set-wa" value="${esc(st.whatsapp || "+86 18552709488")}" placeholder="+86 18552709488" />
+              </div>
+              <div>
+                <label style="font-size:12px;color:#6b7280;font-weight:600">联系电话（可选）</label>
+                <input class="crm-in" id="set-phone" value="${esc(st.phone || "+86 15050511528")}" placeholder="+86 15050511528" />
+              </div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;margin-top:4px">
+              <button type="button" class="crm-btn primary" id="set-save-btn">保存我的发信配置</button>
+            </div>
+          </div>
+        </div>
+      `;
+      document.getElementById("set-save-btn").addEventListener("click", async () => {
+        try {
+          await apiJson("/api/admin/crm-settings", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              sender_email: document.getElementById("set-email").value.trim(),
+              sender_name: document.getElementById("set-name").value.trim(),
+              whatsapp: document.getElementById("set-wa").value.trim(),
+              phone: document.getElementById("set-phone").value.trim()
+            })
+          });
+          toast(`已保存 ${crmState.currentUser.name} 的发信配置`);
+        } catch (e) {
+          toast("保存失败：" + e.message, true);
+        }
+      });
+    } catch (e) {
+      container.innerHTML = `<div class="crm-card"><p class="sub" style="color:#dc2626">加载失败：${esc(e.message)}</p></div>`;
+    }
+  }
+
   function openLeadModal(lead) {
     const modalRoot = document.getElementById("crm-modal-root");
     const isEdit = Boolean(lead);
@@ -560,6 +681,14 @@ Body:
             <div><label style="font-size:12px;color:#6b7280">负责人</label>
               <select class="crm-in" id="f-owner">
                 ${crmState.users.map((u) => `<option value="${esc(u.name)}" ${(d.owner || crmState.currentUser.name) === u.name ? "selected" : ""}>${esc(u.name)}</option>`).join("")}
+              </select>
+            </div>
+            <div><label style="font-size:12px;color:#6b7280">客户质量等级</label>
+              <select class="crm-in" id="f-grade">
+                <option value="" ${!d.quality_manual ? "selected" : ""}>自动评分（当前 ${esc(d.quality_grade || "B")} 级）</option>
+                <option value="A" ${d.quality_manual === "A" ? "selected" : ""}>手动设为 A 级优质</option>
+                <option value="B" ${d.quality_manual === "B" ? "selected" : ""}>手动设为 B 级潜力</option>
+                <option value="C" ${d.quality_manual === "C" ? "selected" : ""}>手动设为 C 级待补全</option>
               </select>
             </div>
             <div><label style="font-size:12px;color:#6b7280">状态</label>
@@ -593,6 +722,7 @@ Body:
         language: document.getElementById("f-lang").value,
         business_type: document.getElementById("f-btype").value.trim(),
         owner: document.getElementById("f-owner").value,
+        quality_grade: document.getElementById("f-grade").value,
         status: document.getElementById("f-status").value,
         phone: document.getElementById("f-phone").value.trim(),
         next_follow_at: document.getElementById("f-follow").value,
