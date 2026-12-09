@@ -42,6 +42,11 @@
   };
 
   const MARKET_PRESETS = ["Germany", "欧盟德语区 (DE/AT/CH)", "USA & Canada", "中东海湾 (UAE/Qatar/Saudi)", "东南亚 (PH/SG/MY)"];
+  const PRODUCT_KEYWORD_PRESETS = ["hi-vis workwear", "waterproof rainwear", "flame retardant clothing", "antistatic workwear", "chemical protective clothing", "PPE workwear"];
+  const INDUSTRY_PRESETS = ["劳保用品", "工业制造", "建筑施工", "物流仓储", "能源化工", "市政环卫"];
+  const CUSTOMER_TYPE_OPTIONS = ["劳保分销商", "品牌商", "终端采购"];
+  const DEFAULT_PRODUCT_KEYWORDS = "hi-vis workwear, waterproof rainwear, flame retardant clothing";
+  const DEFAULT_INDUSTRY = "劳保用品";
 
   const crmState = {
     tab: "list",
@@ -72,6 +77,9 @@
     museCustomCount: 35,
     museMinScorePreset: 65,
     museCustomMinScore: 60,
+    museProductKeywords: DEFAULT_PRODUCT_KEYWORDS,
+    museIndustry: DEFAULT_INDUSTRY,
+    museCustomerTypes: [...CUSTOMER_TYPE_OPTIONS],
     museShowPrompt: false,
     activeLead: null,
     draftLang: "en",
@@ -89,6 +97,21 @@
     return crmState.museMinScorePreset === "custom"
       ? Math.max(30, Math.min(80, Number(crmState.museCustomMinScore) || 65))
       : Number(crmState.museMinScorePreset) || 65;
+  }
+
+  function getMuseProductKeywords() {
+    return String(crmState.museProductKeywords || "").trim() || DEFAULT_PRODUCT_KEYWORDS;
+  }
+
+  function getMuseIndustry() {
+    return String(crmState.museIndustry || "").trim() || DEFAULT_INDUSTRY;
+  }
+
+  function getMuseCustomerTypes() {
+    const list = Array.isArray(crmState.museCustomerTypes)
+      ? crmState.museCustomerTypes.filter((t) => CUSTOMER_TYPE_OPTIONS.includes(t))
+      : [];
+    return list.length ? list : [...CUSTOMER_TYPE_OPTIONS];
   }
 
   function esc(s) {
@@ -639,6 +662,9 @@
     const target = crmState.museTarget || "Germany";
     const count = getMuseTargetCount();
     const minScore = getMuseMinScore();
+    const productKeywords = getMuseProductKeywords();
+    const industry = getMuseIndustry();
+    const customerTypes = getMuseCustomerTypes().join(" / ");
     const userId = crmState.currentUser.id || "jiangziwen";
 
     const cGoogle = Math.max(2, Math.round(count * 0.35));
@@ -652,13 +678,16 @@
 
 【本次全自动融合搜客任务】
 - 目标市场：${target}
+- 产品关键词：${productKeywords}（挖掘与筛选时优先围绕这些产品词，多个词用逗号分隔）
+- 目标行业：${industry}
+- 客户类型：${customerTypes}（只收录这些类型的买家，与线索库品类一致）
 - 达标数量（核心硬指标）：净新增并成功入库 **${count} 家**（重复跳过或低分淘汰的不计入达标数，若不够必须自动补抓！）
 - 最低线索价值门槛：**≥ ${minScore} 分**（后端按 80 分冷线索画像自动质检，低于 ${minScore} 分会被拦截不入库）
 - 入库归属账号：${userId}（密码：<这里填入你的登录密码>）
 
 【第一步：5 大获客途径协同挖掘（自动轮询补位）】
-请不要局限于单一渠道，按以下参考配比并行挖掘【${target}】的 B2B 劳保/工装买家（某途径不足时自动向其他途径补位）：
-1. google（约 ${cGoogle} 家）：Google 精准语法搜 PPE Distributor / Importer / Hi-Vis Workwear / Private Label / Arbeitsschutz 官网与 Impressum。
+请不要局限于单一渠道，按以下参考配比并行挖掘【${target}】的 B2B 劳保/工装买家（行业：${industry}；客户类型：${customerTypes}；产品关键词：${productKeywords}）（某途径不足时自动向其他途径补位）：
+1. google（约 ${cGoogle} 家）：Google 精准语法搜 PPE Distributor / Importer / Hi-Vis Workwear / Private Label / Arbeitsschutz 官网与 Impressum，并优先用产品关键词（${productKeywords}）与目标行业（${industry}）组合搜索。
 2. expo（约 ${cExpo} 家）：全球劳保展会展商与品牌商（A+A Düsseldorf、NSC Safety Congress、Intersec、Safety & Health Expo 等）。
 3. maps（约 ${cMaps} 家）：Google Maps 本地工业劳保批发商、Workwear Wholesaler、Safety Equipment Supplier。
 4. tender（约 ${cTender} 家）：政府/基建/能源/市政/世界银行防护工装招标中标商与大宗承包商。
@@ -719,6 +748,10 @@ Body:
     const target = crmState.museTarget || "Germany";
     const count = getMuseTargetCount();
     const minScore = getMuseMinScore();
+    const productKeywords = getMuseProductKeywords();
+    const keywordList = productKeywords.split(/[,，]/).map((k) => k.trim().toLowerCase()).filter(Boolean);
+    const industry = getMuseIndustry();
+    const customerTypes = getMuseCustomerTypes();
     const userName = crmState.currentUser.name || "蒋子文";
     const promptText = buildUnifiedMusePrompt();
 
@@ -760,7 +793,7 @@ Body:
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px">
           <div>
             <h3>自动化多途径搜客流水线（Muse 融合引擎）</h3>
-            <p class="sub" style="margin-bottom:0">无需手动切换渠道。只需设定<b>目标市场、达标数量、最低价值分</b>，Muse 会自动融合 5 大获客途径 + LinkedIn 补决策人，全库防撞单并直推写入「获客线索」，直到净新增达标才算完成任务。</p>
+            <p class="sub" style="margin-bottom:0">无需手动切换渠道。只需设定<b>目标市场、达标数量、最低价值分、产品关键词、行业与客户类型</b>，Muse 会自动融合 5 大获客途径 + LinkedIn 补决策人，全库防撞单并直推写入「获客线索」，直到净新增达标才算完成任务。</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button type="button" class="crm-btn primary" id="copy-muse-prompt">一键复制全自动指令</button>
@@ -799,11 +832,37 @@ Body:
           </div>
         </div>
 
+        <div class="crm-cfg-row" style="margin-top:10px">
+          <div class="crm-cfg-group" style="flex:1;min-width:260px">
+            <span class="crm-cfg-label">4. 产品关键词（多个词用逗号分隔）</span>
+            <input class="crm-in" id="muse-keywords-in" value="${esc(productKeywords)}" placeholder="例如：hi-vis workwear, waterproof rainwear" />
+            <div style="display:flex;gap:4px;flex-wrap:wrap">
+              ${PRODUCT_KEYWORD_PRESETS.map((k) => `<button type="button" class="crm-qchip ${keywordList.includes(k.toLowerCase()) ? "on" : ""}" style="padding:2px 8px;font-size:11px" data-keyword-preset="${esc(k)}">${esc(k)}</button>`).join("")}
+            </div>
+          </div>
+
+          <div class="crm-cfg-group" style="flex:1;min-width:200px">
+            <span class="crm-cfg-label">5. 行业</span>
+            <input class="crm-in" id="muse-industry-in" value="${esc(industry)}" placeholder="例如：劳保用品 / 建筑施工" />
+            <div style="display:flex;gap:4px;flex-wrap:wrap">
+              ${INDUSTRY_PRESETS.map((m) => `<button type="button" class="crm-qchip ${industry === m ? "on" : ""}" style="padding:2px 8px;font-size:11px" data-industry-preset="${esc(m)}">${esc(m)}</button>`).join("")}
+            </div>
+          </div>
+
+          <div class="crm-cfg-group">
+            <span class="crm-cfg-label">6. 客户类型（可多选）</span>
+            <div style="display:flex;gap:4px;flex-wrap:wrap">
+              <button type="button" class="crm-qchip ${customerTypes.length === CUSTOMER_TYPE_OPTIONS.length ? "on" : ""}" style="padding:2px 8px;font-size:11px" data-customer-type-all="1">全部</button>
+              ${CUSTOMER_TYPE_OPTIONS.map((t) => `<button type="button" class="crm-qchip ${customerTypes.includes(t) ? "on" : ""}" style="padding:2px 8px;font-size:11px" data-customer-type="${esc(t)}">${esc(t)}</button>`).join("")}
+            </div>
+          </div>
+        </div>
+
         <div class="crm-flow-wrap">
           <div class="crm-flow-node highlight">
             <div class="crm-flow-step"><span>STEP 01</span><span>任务启动</span></div>
             <div class="crm-flow-title">锁定目标与双门槛</div>
-            <div class="crm-flow-desc">市场：<b>${esc(target)}</b><br/>归属：<b>${esc(userName)}</b><br/>必须净新增 <b>${count} 家</b>且单条价值 <b>≥ ${minScore} 分</b></div>
+            <div class="crm-flow-desc">市场：<b>${esc(target)}</b> · 行业：<b>${esc(industry)}</b><br/>产品词：<b>${esc(productKeywords)}</b><br/>客户类型：<b>${esc(customerTypes.join(" / "))}</b><br/>归属：<b>${esc(userName)}</b><br/>必须净新增 <b>${count} 家</b>且单条价值 <b>≥ ${minScore} 分</b></div>
             <div class="crm-flow-badges"><span class="crm-flow-badge">达标才收工</span></div>
             <div class="crm-flow-arrow">→</div>
           </div>
@@ -901,13 +960,52 @@ Body:
         renderCrm();
       });
     }
+    document.getElementById("muse-keywords-in").addEventListener("change", (e) => {
+      crmState.museProductKeywords = e.target.value.trim() || DEFAULT_PRODUCT_KEYWORDS;
+      renderCrm();
+    });
+    container.querySelectorAll("[data-keyword-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const kw = btn.dataset.keywordPreset;
+        const list = getMuseProductKeywords().split(/[,，]/).map((k) => k.trim()).filter(Boolean);
+        const idx = list.findIndex((k) => k.toLowerCase() === kw.toLowerCase());
+        if (idx >= 0) list.splice(idx, 1); else list.push(kw);
+        crmState.museProductKeywords = list.join(", ") || DEFAULT_PRODUCT_KEYWORDS;
+        renderCrm();
+      });
+    });
+    document.getElementById("muse-industry-in").addEventListener("change", (e) => {
+      crmState.museIndustry = e.target.value.trim() || DEFAULT_INDUSTRY;
+      renderCrm();
+    });
+    container.querySelectorAll("[data-industry-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        crmState.museIndustry = btn.dataset.industryPreset;
+        renderCrm();
+      });
+    });
+    container.querySelectorAll("[data-customer-type]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const t = btn.dataset.customerType;
+        const list = getMuseCustomerTypes();
+        const next = list.includes(t) ? list.filter((x) => x !== t) : [...list, t];
+        crmState.museCustomerTypes = next.length ? next : [...CUSTOMER_TYPE_OPTIONS];
+        renderCrm();
+      });
+    });
+    container.querySelectorAll("[data-customer-type-all]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        crmState.museCustomerTypes = [...CUSTOMER_TYPE_OPTIONS];
+        renderCrm();
+      });
+    });
     document.getElementById("toggle-muse-prompt").addEventListener("click", () => {
       crmState.museShowPrompt = !crmState.museShowPrompt;
       renderCrm();
     });
     document.getElementById("copy-muse-prompt").addEventListener("click", async () => {
       await navigator.clipboard.writeText(promptText);
-      toast(`已复制 Muse 融合指令（${target} · 净增 ${count} 家 · ≥${minScore}分）`);
+      toast(`已复制 Muse 融合指令（${target} · ${industry} · ${customerTypes.join("/")} · 产品词：${productKeywords} · 净增 ${count} 家 · ≥${minScore}分）`);
     });
     document.getElementById("open-import-from-muse").addEventListener("click", openImportModal);
   }
