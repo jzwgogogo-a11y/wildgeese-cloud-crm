@@ -1,5 +1,5 @@
 import { jsonResponse } from "../_utils.js";
-import { isScannerPath, classifyDatacenterOrg } from "../_analytics.js";
+import { isScannerPath, computeExcludedVisitorDays } from "../_analytics.js";
 
 // Single-pass in-memory analytics aggregator:
 // Reads `analytics_events` ONCE per dashboard load (~1k-5k rows instead of millions via nested subqueries),
@@ -12,24 +12,6 @@ const CONTACT_ACTION_TYPES = new Set([
   "click_phone"
 ]);
 
-// High-intent human signals: once a visitor-day does any of these, it is NEVER
-// excluded from stats / buyer list, whatever its IP org or page count says.
-// (Inquiry submissions live in the inquiries table without a visitor_hash, so
-// form_start is the closest stored signal; it fires before submit.)
-const HIGH_INTENT_ACTION_TYPES = new Set([
-  ...CONTACT_ACTION_TYPES,
-  "form_start",
-  "form_submit",
-  "inquiry_submit"
-]);
-
-// Behaviour thresholds (per visitor-day). Ingest caps recording at 60 pv/day,
-// so >55 pv or >=40 distinct pages is flood/crawler territory, while a buyer
-// comparing products across languages stays well under both.
-const FLOOD_PV_PER_DAY = 55;
-const FLOOD_UNIQUE_PAGES_PER_DAY = 40;
-// A scanner-path hit excludes only that pageview; >=3 in a day = pure scanner.
-const SCANNER_PATHS_PER_DAY = 3;
 
 function isProductPath(p) {
   return /^\/(?:Project|FR-Workwear|hi-vis-|casual-workwear|classic-hi-vis|two-tone-hi-vis|camo-raglan|denim-reflective|khaki-twill|canvas-work|hooded-canvas|canvas-chore)/i.test(p || "");
@@ -179,44 +161,8 @@ export async function onRequestGet(context) {
     //     (>55 pv or >=40 distinct pages in a day); >=3 scanner-path hits.
     // A lone scanner-path pageview is dropped by itself in Pass B, without
     // taking the visitor's whole day with it.
-    const vdStats = new Map(); // key -> aggregate
-    for (const r of rows) {
-      if (r.event_type === "bot_crawl") continue;
-      const key = `${r.day}|${r.visitor_hash}`;
-      let s = vdStats.get(key);
-      if (!s) {
-        s = { day: r.day, pv: 0, pages: new Set(), scannerPv: 0, actions: 0, highIntent: false, org: null };
-        vdStats.set(key, s);
-      }
-      const orgClass = classifyDatacenterOrg(r.utm_medium);
-      if (orgClass === "hard" || (orgClass === "mixed" && !s.org)) s.org = orgClass;
-      if (r.event_type === "pageview") {
-        if (isScannerPath(r.path)) {
-          s.scannerPv += 1;
-        } else {
-          s.pv += 1;
-          s.pages.add(r.path);
-        }
-      } else {
-        s.actions += 1;
-        if (HIGH_INTENT_ACTION_TYPES.has(r.event_type)) s.highIntent = true;
-      }
-    }
-    const badVisitorDays = new Set();
-    const dcVisitorDays = new Set(); // current-period sessions excluded for org reasons
-    for (const [key, s] of vdStats.entries()) {
-      if (s.highIntent) continue; // human signal beats IP/behaviour judgement
-      let bad = false;
-      let orgBad = false;
-      if (s.org === "hard") { bad = true; orgBad = true; }
-      else if (s.org === "mixed" && s.pv <= 1 && s.actions === 0) { bad = true; orgBad = true; }
-      if (s.pv > FLOOD_PV_PER_DAY || s.pages.size >= FLOOD_UNIQUE_PAGES_PER_DAY) bad = true;
-      if (s.scannerPv >= SCANNER_PATHS_PER_DAY) bad = true;
-      if (bad) {
-        badVisitorDays.add(key);
-        if (orgBad && s.day >= startDate) dcVisitorDays.add(key);
-      }
-    }
+    const { badVisitorDays, dcVisitorDays: dcAll } = computeExcludedVisitorDays(rows);
+    const dcVisitorDays = new Set([...dcAll].filter(k => k.slice(0, 10) >= startDate));
 
     // Pass B: Aggregate everything in a single O(N) pass
     let rawPv = 0;

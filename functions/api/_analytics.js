@@ -319,3 +319,165 @@ export async function recordPageviewAsync(request, env) {
     ).run();
   } catch {}
 }
+
+// ---------- Shared visitor-day exclusion (same口径 for 网站数据 & 博客点击量) ----------
+// High-intent human signals: once a visitor-day does any of these, it is NEVER
+// excluded from stats, whatever its IP org or page count says.
+export const HIGH_INTENT_ACTION_TYPES = new Set([
+  "click_whatsapp",
+  "click_email",
+  "copy_email",
+  "click_phone",
+  "form_start",
+  "form_submit",
+  "inquiry_submit"
+]);
+
+export const FLOOD_PV_PER_DAY = 55;
+export const FLOOD_UNIQUE_PAGES_PER_DAY = 40;
+export const SCANNER_PATHS_PER_DAY = 3;
+
+// rows: analytics_events rows (any order) with day, visitor_hash, path,
+// utm_medium, event_type. Returns { badVisitorDays, dcVisitorDays } where
+// dcVisitorDays = visitor-days excluded for org (datacenter) reasons.
+// A visitor-day is excluded only when: no high-intent action, AND one of
+// hard datacenter org / mixed org with single pageview & zero interaction /
+// flood volume (>55 pv or >=40 distinct pages) / >=3 scanner-path hits.
+export function computeExcludedVisitorDays(rows) {
+  const vdStats = new Map();
+  for (const r of rows || []) {
+    if (r.event_type === "bot_crawl") continue;
+    const key = `${r.day}|${r.visitor_hash}`;
+    let s = vdStats.get(key);
+    if (!s) {
+      s = { day: r.day, pv: 0, pages: new Set(), scannerPv: 0, actions: 0, highIntent: false, org: null };
+      vdStats.set(key, s);
+    }
+    const orgClass = classifyDatacenterOrg(r.utm_medium);
+    if (orgClass === "hard" || (orgClass === "mixed" && !s.org)) s.org = orgClass;
+    if (r.event_type === "pageview") {
+      if (isScannerPath(r.path)) {
+        s.scannerPv += 1;
+      } else {
+        s.pv += 1;
+        s.pages.add(r.path);
+      }
+    } else {
+      s.actions += 1;
+      if (HIGH_INTENT_ACTION_TYPES.has(r.event_type)) s.highIntent = true;
+    }
+  }
+  const badVisitorDays = new Set();
+  const dcVisitorDays = new Set();
+  for (const [key, s] of vdStats.entries()) {
+    if (s.highIntent) continue;
+    let bad = false;
+    let orgBad = false;
+    if (s.org === "hard") { bad = true; orgBad = true; }
+    else if (s.org === "mixed" && s.pv <= 1 && s.actions === 0) { bad = true; orgBad = true; }
+    if (s.pv > FLOOD_PV_PER_DAY || s.pages.size >= FLOOD_UNIQUE_PAGES_PER_DAY) bad = true;
+    if (s.scannerPv >= SCANNER_PATHS_PER_DAY) bad = true;
+    if (bad) {
+      badVisitorDays.add(key);
+      if (orgBad) dcVisitorDays.add(key);
+    }
+  }
+  return { badVisitorDays, dcVisitorDays };
+}
+
+// ---------- Blog article views ----------
+// Article paths: en = /blog/<slug>, others = /<lang>/blog/<slug>
+// (see articlePath in _blog.js). Returns { lang, slug } or null.
+export function parseBlogPath(path) {
+  if (!path || typeof path !== "string") return null;
+  const m = path.match(/^\/(?:(zh|es|fr|de|pt|ru|ar)\/)?blog\/([^/?#]+)\/?$/i);
+  if (!m) return null;
+  let slug = m[2];
+  try { slug = decodeURIComponent(slug); } catch {}
+  slug = slug.replace(/\.html$/i, "").toLowerCase();
+  if (!slug) return null;
+  return { lang: (m[1] || "en").toLowerCase(), slug };
+}
+
+// Aggregate per-article views from analytics_events rows, using the same
+// exclusion口径 as the 网站数据 dashboard (official crawlers are stored as
+// bot_crawl and never counted; generic bots are dropped at ingest;
+// datacenter/flood/scanner visitor-days excluded; high-intent whitelisted).
+// UV = distinct visitor_hash; the hash rotates daily, so UV is visitor-days.
+// Also aggregates, per slug (all language versions merged):
+// - googleBySlug: Googlebot （谷歌搜索爬虫， not Google-Extended/Gemini) crawl
+//   records from bot_crawl rows: { count, last_day }. 抓取 ≠ 收录： this only
+//   proves Google visited the page, not that it is indexed/shown in search.
+// - actionsBySlug: high-intent actions (WhatsApp/email/phone click, form
+//   start) recorded on the article page: { count, last_day }.
+// Returns { bySlugLang, bySlug, googleBySlug, actionsBySlug, since, start30 }
+export function aggregateBlogViews(rows, today) {
+  const { badVisitorDays } = computeExcludedVisitorDays(rows);
+  const start30 = new Date(new Date(today + "T00:00:00Z").getTime() - 29 * 86400000)
+    .toISOString().slice(0, 10);
+  const map = new Map();
+  const slugMap = new Map();
+  const googleBySlug = new Map();
+  const actionsBySlug = new Map();
+  let since = null;
+  const bump = (m, key, r) => {
+    let v = m.get(key);
+    if (!v) {
+      v = { pv_30d: 0, uv30Set: new Set(), pv_total: 0, uvTotalSet: new Set() };
+      m.set(key, v);
+    }
+    v.pv_total += 1;
+    v.uvTotalSet.add(r.visitor_hash);
+    if (r.day >= start30) {
+      v.pv_30d += 1;
+      v.uv30Set.add(r.visitor_hash);
+    }
+  };
+  for (const r of rows || []) {
+    if (!since || r.day < since) since = r.day;
+    const blog = parseBlogPath(r.path);
+    if (!blog) continue;
+    if (r.event_type === "bot_crawl") {
+      // 谷歌抓取： only the search crawler, not Google-Extended (Gemini AI).
+      if (/Google\s*搜索爬虫|Googlebot/i.test(r.source_name || "")) {
+        let g = googleBySlug.get(blog.slug);
+        if (!g) { g = { count: 0, last_day: "" }; googleBySlug.set(blog.slug, g); }
+        g.count += 1;
+        if (r.day > g.last_day) g.last_day = r.day;
+      }
+      continue;
+    }
+    if (badVisitorDays.has(`${r.day}|${r.visitor_hash}`)) continue;
+    if (r.event_type !== "pageview") {
+      if (HIGH_INTENT_ACTION_TYPES.has(r.event_type)) {
+        let a = actionsBySlug.get(blog.slug);
+        if (!a) { a = { count: 0, last_day: "" }; actionsBySlug.set(blog.slug, a); }
+        a.count += 1;
+        if (r.day > a.last_day) a.last_day = r.day;
+      }
+      continue;
+    }
+    bump(map, `${blog.slug}|${blog.lang}`, r);
+    bump(slugMap, blog.slug, r);
+  }
+  const finish = (m) => {
+    const out = new Map();
+    for (const [key, v] of m.entries()) {
+      out.set(key, {
+        pv_30d: v.pv_30d,
+        uv_30d: v.uv30Set.size,
+        pv_total: v.pv_total,
+        uv_total: v.uvTotalSet.size
+      });
+    }
+    return out;
+  };
+  return {
+    bySlugLang: finish(map),
+    bySlug: finish(slugMap),
+    googleBySlug,
+    actionsBySlug,
+    since,
+    start30
+  };
+}

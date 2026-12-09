@@ -482,7 +482,16 @@
     }
     .post:first-child { border-top: 0; }
     .post-t { font-weight: 600; font-size: 15px; }
+    .post-zh { color: var(--ink-2); font-size: 14px; margin-top: 2px; }
+    .post-zh .none { color: var(--ink-3); }
     .post-m { color: var(--ink-3); font-size: 14px; margin-top: 2px; }
+    .post-stats { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .post-stats span {
+      font-size: 13px; padding: 2px 9px; border-radius: 6px;
+      background: var(--muted-soft); color: var(--ink-2);
+    }
+    .post-stats span.good { background: var(--ok-soft); color: var(--ok); }
+    .post-stats span.warn { background: #fff7e6; color: #9a6a00; }
     .langs { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
     .langs button, .langs a {
       font-size: 13px;
@@ -1284,6 +1293,11 @@
                 <option value="all_pub">8 语全部已发布</option>
                 <option value="has_draft">含有草稿或待补语言</option>
               </select>
+              <select id="blog-sort" aria-label="排序方式">
+                <option value="latest">按发布时间</option>
+                <option value="views30">访问量最高（近30天）</option>
+                <option value="views_total">累计访问最高</option>
+              </select>
               <button type="button" class="btn primary" id="new-post-btn">
                 <svg class="i"><use href="#i-plus"/></svg>写新文章
               </button>
@@ -1293,7 +1307,7 @@
           <div class="panel">
             <div class="panel-h" style="padding-bottom:8px">
               <span class="muted" id="blog-count-label">正在加载文章...</span>
-              <span class="muted">绿色：已发布　灰色：草稿　虚线：尚未创建</span>
+              <span class="muted" title="访问量：真人浏览次数，8 种语言合并，已排除爬虫和机房流量；访客按天计算（同一个人隔天再来算 2 个访客-天）。谷歌已抓取 = 谷歌爬虫来读过这页；已收录有展现 = 已出现在谷歌搜索结果里（数据来自 Search Console），抓取不等于收录。">绿色：已发布　灰色：草稿　虚线：尚未创建　ⓘ 访问量与谷歌状态口径（悬停查看）</span>
             </div>
             <div class="panel-b" id="blog-posts-list" style="padding-top:4px">
               <div class="empty">正在加载博客文章...</div>
@@ -1341,6 +1355,11 @@
                     <option value="ar">阿拉伯语（/ar/blog/...）</option>
                   </select>
                 </div>
+              </div>
+
+              <div class="field">
+                <label for="post-title-zh">中文标题 <small>只在后台列表显示，方便看懂英文标题的意思；有中文版文章时优先显示中文版标题，可留空</small></label>
+                <input type="text" id="post-title-zh" placeholder="例如：高可视工作服选购指南（留空则列表显示「暂无中文版」）">
               </div>
 
               <div class="field">
@@ -2826,12 +2845,14 @@
           const key = p.slug || ('id-' + p.id);
           let g = map.get(key);
           if (!g) {
-            g = { slug: p.slug, byLang: {}, latestDate: '', publishedCount: 0, draftCount: 0 };
+            g = { slug: p.slug, byLang: {}, latestDate: '', firstPublishedAt: '', lastUpdatedAt: '', publishedCount: 0, draftCount: 0 };
             map.set(key, g);
           }
           g.byLang[p.lang || 'en'] = p;
           const dt = p.published_at || p.updated_at || '';
           if (dt > g.latestDate) g.latestDate = dt;
+          if (p.status === 'published' && p.published_at && (!g.firstPublishedAt || p.published_at < g.firstPublishedAt)) g.firstPublishedAt = p.published_at;
+          if (p.updated_at && p.updated_at > g.lastUpdatedAt) g.lastUpdatedAt = p.updated_at;
           if (p.status === 'published') g.publishedCount += 1;
           else g.draftCount += 1;
         }
@@ -2843,6 +2864,7 @@
           const d = await apiFetch('/api/admin/posts');
           if (!d.ok) throw new Error(d.error || '加载失败');
           state.postsRaw = d.items || [];
+          state.postsViewsMeta = d.views_meta || null;
           renderHomeBlogNote();
           if (state.page === 'blog') renderBlogList();
         } catch (err) {
@@ -2854,17 +2876,26 @@
         const groups = groupPostsBySlug(state.postsRaw);
         const q = document.getElementById('blog-search').value.trim().toLowerCase();
         const stFilter = document.getElementById('blog-filter-status').value;
+        const sortBy = document.getElementById('blog-sort').value;
 
         const filtered = groups.filter(g => {
           if (stFilter === 'all_pub' && g.publishedCount < 8) return false;
           if (stFilter === 'has_draft' && g.publishedCount >= 8) return false;
           if (!q) return true;
-          const titles = Object.values(g.byLang).map(x => x.title || '').join(' ');
+          const titles = Object.values(g.byLang).map(x => (x.title || '') + ' ' + (x.title_zh || '')).join(' ');
           return g.slug.toLowerCase().includes(q) || titles.toLowerCase().includes(q);
         });
+        const slugViews = g => {
+          const any = Object.values(g.byLang).find(x => x.views_slug);
+          return any ? any.views_slug : null;
+        };
+        if (sortBy === 'views30') filtered.sort((a, b) => ((slugViews(b) || {}).pv_30d || 0) - ((slugViews(a) || {}).pv_30d || 0));
+        else if (sortBy === 'views_total') filtered.sort((a, b) => ((slugViews(b) || {}).pv_total || 0) - ((slugViews(a) || {}).pv_total || 0));
 
+        const vm = state.postsViewsMeta;
         document.getElementById('blog-count-label').textContent =
-          `共 ${filtered.length} 篇文章（${state.postsRaw.length} 个语言版本）`;
+          `共 ${filtered.length} 篇文章（${state.postsRaw.length} 个语言版本）` +
+          (vm && vm.since ? ` · 访问量统计自 ${vm.since}${vm.truncated ? '（数据较多，仅统计最近记录）' : ''}` : '');
 
         const el = document.getElementById('blog-posts-list');
         if (!filtered.length) {
@@ -2879,17 +2910,50 @@
         el.innerHTML = filtered.map(g => {
           const primary = g.byLang.en || g.byLang.zh || Object.values(g.byLang)[0];
           const title = primary ? primary.title : g.slug;
-          const dateLabel = g.latestDate ? fmtTimeShort(g.latestDate) : '未发布';
+          // 中文标题：优先中文版文章标题，其次手动填写的中文标题
+          const zhPost = g.byLang.zh;
+          const manualZh = Object.values(g.byLang).map(x => (x.title_zh || '').trim()).find(Boolean) || '';
+          const zhTitle = (zhPost && zhPost.title) ? zhPost.title : manualZh;
+          const zhLine = zhTitle
+            ? `<div class="post-zh">中文：${esc(zhTitle)}${zhPost && zhPost.title ? '' : '（后台标注）'}</div>`
+            : `<div class="post-zh"><span class="none">中文：暂无中文版（点语言标签新建中文版，或在编辑里填中文标题）</span></div>`;
+          const pubLabel = g.firstPublishedAt ? `发布于 ${fmtTimeShort(g.firstPublishedAt)}` : '尚未发布';
+          const updLabel = g.lastUpdatedAt ? `最近更新 ${fmtTimeShort(g.lastUpdatedAt)}` : '';
           let statusNote = '';
-          if (g.publishedCount === 8) statusNote = `${dateLabel} 发布 · 8 种语言已全部上线`;
-          else if (g.publishedCount === 0) statusNote = `${dateLabel} 更新 · 全部为草稿（${g.draftCount} 种语言）`;
+          if (g.publishedCount === 8) statusNote = `${pubLabel} · 8 种语言已全部上线`;
+          else if (g.publishedCount === 0) statusNote = `全部为草稿（${g.draftCount} 种语言）`;
           else {
             const missingCnt = 8 - g.publishedCount - g.draftCount;
             const parts = [`已发布 ${g.publishedCount} 种语言`];
             if (g.draftCount > 0) parts.push(`${g.draftCount} 种还是草稿`);
             if (missingCnt > 0) parts.push(`${missingCnt} 种待补`);
-            statusNote = `${dateLabel} · ${parts.join('，')}`;
+            statusNote = `${pubLabel} · ${parts.join('，')}`;
           }
+          if (updLabel) statusNote += ` · ${updLabel}`;
+          // 访问量 / 谷歌状态 / 咨询动作（主题级，8 语言合并）
+          const anyItem = Object.values(g.byLang)[0] || {};
+          const vs = slugViews(g);
+          const gc = anyItem.google_crawl;
+          const ia = anyItem.intent_actions;
+          const gsc = anyItem.gsc;
+          const statBadges = [];
+          if (vs) {
+            statBadges.push(`<span title="真人浏览次数，8 种语言合并，已排除爬虫/机房流量；访客按天计算">访问：近30天 ${vs.pv_30d} 次（${vs.uv_30d} 访客）· 累计 ${vs.pv_total} 次（${vs.uv_total} 访客）</span>`);
+          }
+          if (gc) {
+            statBadges.push(gc.count > 0
+              ? `<span class="good" title="谷歌搜索爬虫来读过这篇文章，不等于已收录到搜索结果">谷歌：已抓取（最近 ${esc(gc.last_day)}，共 ${gc.count} 次）</span>`
+              : `<span class="warn" title="统计期内没看到谷歌搜索爬虫访问这篇文章；新文章通常要等几天">谷歌：未见抓取记录</span>`);
+          }
+          if (gsc) {
+            statBadges.push(gsc.impressions > 0
+              ? `<span class="good" title="数据来自 Google Search Console：已出现在谷歌搜索结果里">谷歌搜索：已收录有展现 ${gsc.impressions} 次 · 点击 ${gsc.clicks} 次 · 平均排名 ${gsc.avg_position}</span>`
+              : `<span title="Search Console 里暂无这篇的展现数据：可能未收录，或收录了但还没被搜到">谷歌搜索：暂无展现数据</span>`);
+          }
+          if (ia && ia.count > 0) {
+            statBadges.push(`<span class="good" title="读者在这篇文章页点了 WhatsApp/邮箱/电话或开始填询价表">带来咨询动作 ${ia.count} 次</span>`);
+          }
+          const statsLine = statBadges.length ? `<div class="post-stats">${statBadges.join('')}</div>` : '';
 
           const viewPost = (g.byLang.en && g.byLang.en.status === 'published' && g.byLang.en)
             || Object.values(g.byLang).find(x => x.status === 'published')
@@ -2913,7 +2977,9 @@
           return `<div class="post">
             <div style="min-width:0">
               <div class="post-t">${esc(title)}</div>
+              ${zhLine}
               <div class="post-m">${esc(statusNote)}</div>
+              ${statsLine}
               <div class="langs">${langTags}</div>
             </div>
             <a class="btn sm" href="${esc(viewHref)}" target="_blank" rel="noopener">查看</a>
@@ -2928,9 +2994,11 @@
             const slug = btn.dataset.createSlug;
             const lang = btn.dataset.createLang;
             const ref = state.postsRaw.find(x => x.slug === slug);
+            const zhRef = state.postsRaw.find(x => x.slug === slug && x.lang === 'zh');
             openPostEditor(0, {
               slug,
               lang,
+              title_zh: (zhRef && zhRef.title) || (ref && ref.title_zh) || '',
               cover_key: ref ? ref.cover_key : '',
               cover_alt: ref ? ref.cover_alt : '',
               tags: ref ? ref.tags : ''
@@ -2941,6 +3009,7 @@
 
       document.getElementById('blog-search').addEventListener('input', renderBlogList);
       document.getElementById('blog-filter-status').addEventListener('change', renderBlogList);
+      document.getElementById('blog-sort').addEventListener('change', renderBlogList);
 
       function getEditorHtml() {
         return isSourceMode ? rteSource.value : rteEditor.innerHTML;
@@ -2988,6 +3057,7 @@
           document.getElementById('editor-heading').textContent = prefill ? `新建${LANG_NAME[lg] || lg}版本` : '写新文章';
           document.getElementById('post-id').value = '';
           document.getElementById('post-title').value = (prefill && prefill.title) || '';
+          document.getElementById('post-title-zh').value = (prefill && prefill.title_zh) || '';
           document.getElementById('post-lang').value = lg;
           syncEditorDir(lg);
           document.getElementById('post-slug').value = (prefill && prefill.slug) || '';
@@ -3011,6 +3081,7 @@
           document.getElementById('editor-heading').textContent = `编辑文章（${LANG_NAME[p.lang] || p.lang}）`;
           document.getElementById('post-id').value = p.id;
           document.getElementById('post-title').value = p.title || '';
+          document.getElementById('post-title-zh').value = p.title_zh || '';
           document.getElementById('post-lang').value = p.lang || 'en';
           syncEditorDir(p.lang || 'en');
           document.getElementById('post-slug').value = p.slug || '';
@@ -3068,6 +3139,7 @@
         const payload = {
           id: id || undefined,
           title,
+          title_zh: document.getElementById('post-title-zh').value.trim(),
           lang,
           slug,
           tags: document.getElementById('post-tags').value.trim(),

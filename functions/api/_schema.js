@@ -23,3 +23,7 @@ export const LEAD_EXTRA = [
   ["crm_leads", "customs_source", "TEXT DEFAULT ''"],
   ["crm_leads", "customs_status", "TEXT DEFAULT 'unchecked'"]
 ];
+// 0014: 博客中文标题（后台列表显示用；没有中文版文章时手动填，不影响前台）
+export const POST_EXTRA = [
+  ["posts", "title_zh", "TEXT DEFAULT ''"]
+];
