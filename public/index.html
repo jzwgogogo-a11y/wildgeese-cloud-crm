@@ -679,6 +679,31 @@
       .trend { grid-column: 1 / -1; border-top: 1px solid var(--line-2); }
       .grid2, .grid2-eq, .detail, .kpi4 { grid-template-columns: 1fr; }
     }
+
+    /* 移动端适配（≤768px）：侧栏变顶部横向菜单，表格卡片化/可横滑 */
+    @media (max-width: 768px) {
+      .app { grid-template-columns: 1fr; }
+      .side { position: sticky; top: 0; z-index: 50; height: auto; padding: 10px 12px; gap: 8px; border-right: 0; border-bottom: 1px solid var(--line); }
+      .logo { padding: 0 2px; }
+      .logo small { display: inline; margin-left: 6px; }
+      .nav { flex-direction: row; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+      .nav::-webkit-scrollbar { display: none; }
+      .nav button { width: auto; flex: none; padding: 8px 12px; white-space: nowrap; }
+      .nav .count { margin-left: 6px; }
+      .side-foot { display: none; }
+      .main { padding: 16px 14px 40px; }
+      .head { flex-direction: column; align-items: stretch; }
+      h1 { font-size: 21px; }
+      .stats { grid-template-columns: repeat(2, 1fr); }
+      input[type="search"] { min-width: 0; width: 100%; }
+      .head-acts, .toolbar, .filters { flex-wrap: wrap; }
+      table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      #crm table, #crm table tbody, #crm table tr, #crm table td { display: block; width: 100%; }
+      #crm table thead { display: none; }
+      #crm table tr { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; padding: 10px 12px; background: #fff; }
+      #crm table td { border: 0 !important; padding: 4px 0 !important; white-space: normal !important; }
+      .modal, .dialog, [role="dialog"] { max-width: calc(100vw - 24px) !important; }
+    }
   </style>
 </head>
 <body>
@@ -739,7 +764,7 @@
       </nav>
 
       <div class="side-foot">
-        <div>数据每 5 分钟更新</div>
+        <div>打开时更新，排名为 Google 日数据</div>
         <div>机房和爬虫访问已排除</div>
         <a href="https://wildgeeseworkwear.com/" target="_blank" rel="noopener">
           打开官网首页 <svg class="i" style="width:13px;height:13px"><use href="#i-external"/></svg>
@@ -868,6 +893,7 @@
         <div class="head">
           <div>
             <p class="date" id="data-subtitle">只统计真人访客，机房和爬虫已排除</p>
+            <p class="date" id="data-asof">访问与询盘数据：打开页面时现查；排名为 Google 日数据（通常延迟 1–3 天）</p>
             <h1>网站数据</h1>
           </div>
           <div class="head-acts">
@@ -1061,7 +1087,7 @@
 
               <div class="panel">
                 <div class="panel-h">
-                  <h2>Google 搜索排名与曝光（Search Console）<span class="tip" title="Google 官方免费工具，用来查看网站在谷歌搜索里的排名、曝光和点击">?</span></h2>
+                  <h2>Google 搜索排名与曝光（Search Console）<span class="muted" id="seo-asof" style="font-weight:400;font-size:13px;margin-left:8px">排名为 Google 日数据，通常延迟 1–3 天</span><span class="tip" title="Google 官方免费工具，用来查看网站在谷歌搜索里的排名、曝光和点击">?</span></h2>
                   <div class="acts">
                     <input type="file" id="gsc-csv-input" accept=".csv" style="display:none">
                     <button type="button" class="btn sm" id="import-gsc-btn"><svg class="i"><use href="#i-upload"/></svg>导入 Search Console 表格</button>
@@ -2182,7 +2208,7 @@
         const sub = document.getElementById('data-subtitle');
         if (state.filterBots) {
           btn.textContent = '当前：已排除机房和爬虫（点此查看原始数据）';
-          sub.textContent = '只统计真人访客，机房和爬虫已排除';
+          sub.textContent = '只统计真人访客，机房和爬虫已排除（打开页面时现查，数据截至 ' + new Date().toLocaleString('zh-CN',{hour12:false}) + '）';
         } else {
           btn.textContent = '当前：含机房和爬虫原始数据（点此恢复真人视图）';
           sub.textContent = '当前正在查看未过滤的原始数据（包含机房和扫描访问）';
@@ -2278,6 +2304,9 @@
         const d = state.analytics;
         if (!d) return;
         const s = d.summary || {};
+          const seoDays = (d.series || []).filter(x => x && (x.impressions > 0 || x.position > 0)).map(x => x.day);
+          const seoAsof = document.getElementById('seo-asof');
+          if (seoAsof) seoAsof.textContent = seoDays.length ? ('数据截至 ' + seoDays[seoDays.length - 1] + '（Google 日数据，通常延迟 1–3 天）') : '排名为 Google 日数据，通常延迟 1–3 天';
 
         document.getElementById('data-filter-summary').textContent = state.filterBots
           ? `已排除 ${numFmt(s.filtered_out_uv)} 个机房/爬虫访客（${numFmt(s.filtered_out_pv)} 次浏览）`
