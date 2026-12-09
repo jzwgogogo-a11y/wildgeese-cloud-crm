@@ -267,7 +267,10 @@
       #crm .crm-flow-badge { font-size:11px; padding:2px 7px; border-radius:6px; background:#fff; border:1px solid #e2e8f0; color:#334155; font-weight:600; }
       #crm .crm-flow-arrow { position:absolute; right:-11px; top:50%; transform:translateY(-50%); width:20px; height:20px; border-radius:999px; background:#fff; border:1px solid #cbd5e1; color:#bd4402; display:grid; place-items:center; font-size:12px; font-weight:700; z-index:2; }
       @media (max-width:1180px) { #crm .crm-flow-arrow { display:none; } }
-      #crm .crm-cfg-row { display:flex; flex-wrap:wrap; gap:14px; align-items:flex-end; background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:14px; }
+      #crm .crm-cfg-row { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:14px; align-items:start; background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:14px; }
+      #crm .crm-cfg-span-4 { grid-column:span 4; }
+      #crm .crm-cfg-span-12 { grid-column:span 12; }
+      @media (max-width:920px) { #crm .crm-cfg-span-4 { grid-column:span 12; } }
       #crm .crm-cfg-group { display:flex; flex-direction:column; gap:6px; }
       #crm .crm-cfg-label { font-size:12px; font-weight:700; color:#334155; }
       #crm .crm-seg { display:inline-flex; gap:4px; flex-wrap:wrap; align-items:center; }
@@ -528,14 +531,6 @@
     const hasActiveChip = isMine || crmState.qualityFilter || crmState.hasContactOnly || crmState.openedNoReplyOnly || crmState.channelVerdictFilter || crmState.dueOnly || crmState.statusFilter || crmState.countryFilter || crmState.channelFilter || crmState.sizeFilter;
 
     container.innerHTML = `
-      <div style="background:${isKey ? "#fff7ed" : "#f8fafc"};border:1px solid ${isKey ? "#fdba74" : "#e2e8f0"};border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:12px;color:#374151;line-height:1.7">
-        ${isKey
-          ? "<b>关键线索库</b>：重点客户，点公司名看分栏详情，「信息完整度」标出还缺什么。"
-          : "<b>抓取库</b>：搜客抓取的总库，在这里筛选，点「升为关键线索」重点跟进。"}
-        <details class="crm-fold" style="display:inline-block;margin-left:6px"><summary style="display:inline">升级与评分规则</summary>
-          <div style="margin-top:6px">自动升级：<b>已回复 / 高意向 / 已成交</b>，或静态价值分 <b>≥75 分</b>（满分 80），自动进关键线索库；手动升/移回随时可改（≥75 分移回后刷新会再次自动升入）。<b>同行制造商</b>（有工厂做代工贴牌，含国内代工）评分封顶 44 分，搜客不入库、不进关键库，判定依据点详情看。评分 6 维度逐项算（联系可达性：直达邮箱 19 / 采购邮箱 16.5 / 泛邮箱 11；决策人；产品匹配；渠道品牌；规模海关；市场完整），静态封顶 80，动态互动 20（回复/打开/点击解锁，机器预取不加分）。点分数看拆解。</div>
-        </details>
-      </div>
       <div class="crm-qbar">
         <span style="font-size:12px;color:#6b7280;font-weight:600">排序：</span>
         <span class="crm-sort-seg">
@@ -945,7 +940,6 @@
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px">
           <div>
             <h3>自动化多途径搜客流水线（Muse 融合引擎）</h3>
-            <p class="sub" style="margin-bottom:0">无需手动切换渠道。只需设定<b>目标市场、达标数量、最低价值分、产品关键词、行业、客户类型与发件邮箱</b>，Muse 会自动融合 5 大获客途径并通过官网与公开名录补决策人，全库防撞单并直推写入「获客线索」，直到净新增达标才算完成任务。</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button type="button" class="crm-btn primary" id="copy-muse-prompt">一键复制全自动指令</button>
@@ -954,7 +948,7 @@
         </div>
 
         <div class="crm-cfg-row">
-          <div class="crm-cfg-group" style="flex:1;min-width:220px">
+          <div class="crm-cfg-group crm-cfg-span-4">
             <span class="crm-cfg-label">1. 目标市场 / 国家</span>
             <input class="crm-in" id="muse-target-in" value="${esc(target)}" placeholder="例如：Germany / 欧盟德语区 / 中东海湾" />
             <div style="display:flex;gap:4px;flex-wrap:wrap">
@@ -962,7 +956,7 @@
             </div>
           </div>
 
-          <div class="crm-cfg-group">
+          <div class="crm-cfg-group crm-cfg-span-4">
             <span class="crm-cfg-label">2. 净新增达标数量</span>
             <div class="crm-seg">
               ${[20, 50, 100].map((n) => `<button type="button" class="${crmState.museCountPreset === n ? "on" : ""}" data-count-preset="${n}">${n} 家</button>`).join("")}
@@ -971,7 +965,7 @@
             </div>
           </div>
 
-          <div class="crm-cfg-group">
+          <div class="crm-cfg-group crm-cfg-span-4">
             <span class="crm-cfg-label">3. 最低价值分门槛（冷线索满分 80）</span>
             <div class="crm-seg">
               <button type="button" class="${crmState.museMinScorePreset === 65 ? "on" : ""}" data-score-preset="65">≥ 65 分 (A级)</button>
@@ -984,7 +978,7 @@
         </div>
 
         <div class="crm-cfg-row" style="margin-top:10px">
-          <div class="crm-cfg-group" style="flex:1;min-width:260px">
+          <div class="crm-cfg-group crm-cfg-span-12">
             <span class="crm-cfg-label">4. 产品关键词（多个词用逗号分隔）</span>
             <input class="crm-in" id="muse-keywords-in" value="${esc(productKeywords)}" placeholder="例如：hi-vis vest, hi-vis jacket" />
             <div style="display:flex;gap:4px;flex-wrap:wrap">
@@ -992,7 +986,10 @@
             </div>
           </div>
 
-          <div class="crm-cfg-group" style="flex:1;min-width:200px">
+          </div>
+
+        <div class="crm-cfg-row" style="margin-top:10px">
+          <div class="crm-cfg-group crm-cfg-span-4">
             <span class="crm-cfg-label">5. 行业</span>
             <input class="crm-in" id="muse-industry-in" value="${esc(industry)}" placeholder="例如：劳保用品 / 建筑施工" />
             <div style="display:flex;gap:4px;flex-wrap:wrap">
@@ -1000,7 +997,7 @@
             </div>
           </div>
 
-          <div class="crm-cfg-group">
+          <div class="crm-cfg-group crm-cfg-span-4">
             <span class="crm-cfg-label">6. 客户类型（可多选）</span>
             <div style="display:flex;gap:4px;flex-wrap:wrap">
               <button type="button" class="crm-qchip ${customerTypes.length === CUSTOMER_TYPE_OPTIONS.length ? "on" : ""}" style="padding:2px 8px;font-size:11px" data-customer-type-all="1">全部</button>
@@ -1008,7 +1005,7 @@
             </div>
           </div>
 
-          <div class="crm-cfg-group" style="flex:1;min-width:260px">
+          <div class="crm-cfg-group crm-cfg-span-4">
             <span class="crm-cfg-label">7. 发件邮箱（首封开发信从这个邮箱发）</span>
             <div style="display:flex;gap:4px;flex-wrap:wrap">
               ${senders.length
@@ -1075,7 +1072,6 @@
 
       <div class="crm-card">
         <h3>当前两库 · 获客途径分布</h3>
-        <p class="sub">复盘不同途径的线索贡献占比，持续优化搜客方向。</p>
         ${chBarsHtml}
       </div>
     `;
@@ -1206,7 +1202,6 @@
       container.innerHTML = `
         <div class="crm-card" style="max-width:620px">
           <h3>公司发件邮箱（一次性配置，全员共用）</h3>
-          <p class="sub">管理员在这里把每个发件邮箱的应用专用密码填一次，之后任何员工登录后台，点「写开发信 → 直接发送」就能发，不用再去 Gmail 里配发件别名。密码加密保存在服务器上，页面不会显示已填的密码。</p>
           <div style="display:grid;gap:14px" id="sender-accounts">
             ${(res.senderAccounts || []).map((a) => `
             <div style="border:1px solid #e5e7eb;border-radius:8px;padding:12px" data-sender-row="${esc(a.sender_email)}">
@@ -1234,7 +1229,6 @@
           </div>
           <div style="border-top:1px solid #e5e7eb;margin-top:14px;padding-top:12px">
             <h4 style="margin:0 0 4px;font-size:13px">开发信签名（落款）</h4>
-            <p class="sub">写开发信时自动带入正文落款；发件邮箱只用上面的公司邮箱（默认 info@）。</p>
             <div style="display:grid;gap:12px">
               <div>
                 <label style="font-size:12px;color:#6b7280;font-weight:600">落款署名（发给客户看的英文/品牌名）</label>
@@ -1258,7 +1252,6 @@
         </div>
         <div class="crm-card" style="max-width:620px;margin-top:14px">
           <h3>开发信模板（可编辑，留空用默认）</h3>
-          <p class="sub">按场景 × 语种保存你自己的话术，写开发信时按每个客户的信息自动替换，每封不一样。点下面占位符可插入正文；字段为空时自动省略，不会留空白。清空保存即恢复默认模板（默认模板已带个性化开场句）。</p>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px" id="tpl-placeholders">
             ${[["{personalized_intro}","个性化开场句（按客户类型+产品+国家自动生成）"],["{company}","公司"],["{contact}","联系人"],["{contact_title}","联系人职位"],["{country}","国家"],["{customer_type}","客户类型"],["{business_type}","业务类型原文"],["{products}","客户经营/匹配产品"],["{product_tags}","品类标签"],["{website}","客户官网域名"],["{source}","获客途径"],["{notes}","备注"],["{owner}","负责人"],["{greeting}","称呼"],["{sender_name}","署名"]].map(([ph,label]) => `<button type="button" class="crm-btn" data-tpl-ph="${ph}" title="${label}" style="font-size:12px;padding:4px 8px">${ph} ${label}</button>`).join("")}
           </div>

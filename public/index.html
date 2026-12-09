@@ -739,6 +739,7 @@
       <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/></symbol>
       <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 16-5-5-6 6-3-3-4 4"/></symbol>
       <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></symbol>
     </defs>
   </svg>
 
@@ -770,11 +771,12 @@
         <button type="button" data-go="sub">
           <svg class="i"><use href="#i-mail"/></svg>订阅
         </button>
+        <button type="button" data-go="settings">
+          <svg class="i"><use href="#i-gear"/></svg>设置
+        </button>
       </nav>
 
       <div class="side-foot">
-        <div>打开时更新，排名为 Google 日数据</div>
-        <div>机房和爬虫访问已排除</div>
         <a href="https://wildgeeseworkwear.com/" target="_blank" rel="noopener">
           打开官网首页 <svg class="i" style="width:13px;height:13px"><use href="#i-external"/></svg>
         </a>
@@ -1461,6 +1463,75 @@
         <div class="panel">
           <div class="panel-b" id="sub-list">
             <div class="empty">正在加载订阅记录...</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 7. 设置（各栏目配置说明） ==================== -->
+      <section class="page" id="settings">
+        <div class="head">
+          <div>
+            <h1>设置</h1>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-bottom:18px">
+          <div class="panel-h"><h2>自动化搜客怎么配置</h2></div>
+          <div class="panel-b">
+            <p>无需手动切换渠道。只需设定<b>目标市场、达标数量、最低价值分、产品关键词、行业、客户类型与发件邮箱</b>，Muse 会自动融合 5 大获客途径并通过官网与公开名录补决策人，全库防撞单并直推写入「获客线索」，直到净新增达标才算完成任务。</p>
+            <p><b>STEP 01 锁定目标与双门槛</b>：市场、行业、产品词、客户类型、归属，以及必须净新增的家数和单条价值分门槛（点搜客页卡片可看当前配置）。达标才收工。</p>
+            <p><b>STEP 02 4 大途径并行掘金 + 海关必查</b>：自动按权重配比轮询挖掘，任一途径不足自动补位，排除同行工厂与黄页。每家候选客户必须查海关/进口记录和客户规模（大/中/小），查不到记 0 并注明已查无记录还是该国不公开，不许跳过、不许编造。途径标签：Google、展会 25%、Maps 15%、招标 15%、海关必查、规模分档。</p>
+            <p><b>STEP 03 官网补决策人</b>：自动拦截仅含 info@/sales@ 的高潜力公司，通过官网 Impressum/Team/Contact 页与展会、协会名录补全采购/老板姓名、职级与直达邮箱（暂不走 LinkedIn）。</p>
+            <p><b>STEP 04 实时打分 &amp; 全局去重</b>：云端接口实时按 80 分静态模型打分，低于门槛自动剔除；全库按邮箱+主域名防撞单，未满目标家数自动补抓。</p>
+            <p><b>STEP 05 直推至「获客线索」</b>：自动写入抓取库（达标自动升关键线索库），打上来源途径与品类标签、匹配 8 语种开发信，并生成本次入库战报。零手动导入、自动配语种。</p>
+            <p><b>当前两库 · 获客途径分布</b>：复盘不同途径的线索贡献占比，持续优化搜客方向。</p>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-bottom:18px">
+          <div class="panel-h"><h2>线索分库与升级规则</h2></div>
+          <div class="panel-b">
+            <p><b>抓取库</b>：搜客抓取的总库，在这里筛选，点「升为关键线索」重点跟进。</p>
+            <p><b>关键线索库</b>：重点客户，点公司名看分栏详情，「信息完整度」标出还缺什么。</p>
+            <p>自动升级：<b>已回复 / 高意向 / 已成交</b>，或静态价值分 <b>≥75 分</b>（满分 80），自动进关键线索库；手动升/移回随时可改（≥75 分移回后刷新会再次自动升入）。</p>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-bottom:18px">
+          <div class="panel-h"><h2>评分规则</h2></div>
+          <div class="panel-b">
+            <p>评分 6 维度逐项算（联系可达性：直达邮箱 19 / 采购邮箱 16.5 / 泛邮箱 11；决策人；产品匹配；渠道品牌；规模海关；市场完整），静态封顶 80，动态互动 20（回复/打开/点击解锁，机器预取不加分）。点分数看拆解。</p>
+            <p>最低价值分门槛为冷线索分（满分 80）：≥65 分为 A 级，≥50 分为 B 级+，≥70 分为高配，也可自定义。</p>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-bottom:18px">
+          <div class="panel-h"><h2>渠道判定</h2></div>
+          <div class="panel-b">
+            <p>确定渠道分销 = 官网明说批发/经销、多品牌、有分销网络、无工厂；疑似渠道 = 证据不全；同行制造商 = 有工厂做代工贴牌，评分封顶 44 分，搜客不入库、不进关键库，判定依据点详情看。含国内代工同行。</p>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-bottom:18px">
+          <div class="panel-h"><h2>发件邮箱配置</h2></div>
+          <div class="panel-b">
+            <p>管理员在「获客线索 → 发信邮箱与签名」把每个公司发件邮箱的应用专用密码填一次，之后任何员工登录后台，点「写开发信 → 直接发送」就能发，不用再去 Gmail 里配发件别名。密码加密保存在服务器上，页面不会显示已填的密码。</p>
+            <p>开发信签名（落款）写开发信时自动带入正文落款；发件邮箱只用公司邮箱（默认 info@wildgeeseworkwear.com，可切换 sales@mail.wildgeeseworkwear.com）。首封开发信从搜客配置里选的发件邮箱发。</p>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-bottom:18px">
+          <div class="panel-h"><h2>开发信模板</h2></div>
+          <div class="panel-b">
+            <p>按场景 × 语种保存你自己的话术，写开发信时按每个客户的信息自动替换，每封不一样。点占位符可插入正文；字段为空时自动省略，不会留空白。清空保存即恢复默认模板（默认模板已带个性化开场句）。</p>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-bottom:18px">
+          <div class="panel-h"><h2>网站数据与访客排除</h2></div>
+          <div class="panel-b">
+            <p>只统计真人访客：纯机房、扫描和刷量流量已排除，点了 WhatsApp/邮箱或开始填表的访客一律保留。网站数据页可切换查看含机房和爬虫的原始数据。</p>
+            <p>访问与询盘数据打开页面时现查；排名为 Google 日数据（通常延迟 1–3 天）。</p>
           </div>
         </div>
       </section>
@@ -3450,6 +3521,6 @@
       }, 300000);
     })();
   </script>
-  <script src="/crm.js?v=20261209s" defer></script>
+  <script src="/crm.js?v=20261209t" defer></script>
 </body>
 </html>
