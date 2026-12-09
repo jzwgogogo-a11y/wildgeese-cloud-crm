@@ -991,7 +991,7 @@
                   <div class="k-s">含未提交表单的联系动作</div>
                 </div>
                 <div class="kpi-mini">
-                  <div class="k-l">已拦截机房与爬虫</div>
+                  <div class="k-l">已排除机房与爬虫 <span class="tip" title="只排除纯机房IP、单页无互动的云出口访问和刷量/扫描流量；点了 WhatsApp/邮箱/电话或开始填表的访客一律保留，不会误伤真人。排除只是不计入统计，不拦网站和询盘">?</span></div>
                   <div class="k-v"><span id="adv-filtered-uv">0</span> 个</div>
                   <div class="k-s" id="adv-filtered-pv">共 0 次异常浏览</div>
                 </div>
@@ -2243,7 +2243,7 @@
         const sub = document.getElementById('data-subtitle');
         if (state.filterBots) {
           btn.textContent = '当前：已排除机房和爬虫（点此查看原始数据）';
-          sub.textContent = '只统计真人访客，机房和爬虫已排除（打开页面时现查，数据截至 ' + new Date().toLocaleString('zh-CN',{hour12:false}) + '）';
+          sub.textContent = '只统计真人访客：纯机房、扫描和刷量流量已排除，点了 WhatsApp/邮箱或开始填表的访客一律保留（打开页面时现查，数据截至 ' + new Date().toLocaleString('zh-CN',{hour12:false}) + '）';
         } else {
           btn.textContent = '当前：含机房和爬虫原始数据（点此恢复真人视图）';
           sub.textContent = '当前正在查看未过滤的原始数据（包含机房和扫描访问）';
@@ -2344,7 +2344,7 @@
           if (seoAsof) seoAsof.textContent = seoDays.length ? ('数据截至 ' + seoDays[seoDays.length - 1] + '（Google 日数据，通常延迟 1–3 天）') : '排名为 Google 日数据，通常延迟 1–3 天';
 
         document.getElementById('data-filter-summary').textContent = state.filterBots
-          ? `已排除 ${numFmt(s.filtered_out_uv)} 个机房/爬虫访客（${numFmt(s.filtered_out_pv)} 次浏览）`
+          ? `已排除 ${numFmt(s.filtered_out_uv)} 个机房/爬虫访客（${numFmt(s.filtered_out_pv)} 次浏览）；点了 WhatsApp/邮箱/电话或开始填表的访客一律保留`
           : '当前未排除机房和爬虫';
 
         // 常用数据 4 块
@@ -2383,7 +2383,7 @@
         document.getElementById('adv-hot-buyers').textContent = numFmt(s.hot_buyers_count);
         document.getElementById('adv-micro-total').textContent = numFmt(s.micro_actions_total);
         document.getElementById('adv-filtered-uv').textContent = numFmt(s.filtered_out_uv);
-        document.getElementById('adv-filtered-pv').textContent = `共 ${numFmt(s.filtered_out_pv)} 次浏览已排除`;
+        document.getElementById('adv-filtered-pv').textContent = `共 ${numFmt(s.filtered_out_pv)} 次浏览已排除（高意向访客不排除）`;
 
         // 漏斗
         const f = d.funnel || {};

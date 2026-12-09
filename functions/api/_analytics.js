@@ -34,16 +34,34 @@ const BOT_RE = /bot|crawl|spider|slurp|lighthouse|pagespeed|headless|gtmetrix|pi
 // Vulnerability scanner / probe paths that should NEVER be recorded as pageviews
 export const SCANNER_PATH_RE = /^\/(?:(?:register|login|signin|signup|user\/login|account\/login|wp|cms|config|setup|install|env|shell|cmd|eval|remote|sdk|debug|console)(?:\/|$|\.)|wp-[a-z0-9_-]*|xmlrpc\.php|wordpress|blog\/wp-|site\/wp-|test\/wp-|phpmyadmin|pma|myadmin|mysql|admin\.php|login\.php|vendor\/|phpunit|laravel|symfony|actuator|\.env|\.git|\.svn|\.ssh|\.DS_Store|\.well-known\/(?:security|acme-challenge|pki-validation|traffic-advice)|cgi-bin|autodiscover|owa|ecp|boaform|HNAP1|evox|nmap|weaver|solr|jenkins|confluence|jira|bitbucket|gitlab|grafana|prometheus|kibana|elastic|server-status|server-info|telescope|horizon|nova|ignition|_ignition|api\/v\d|graphql|rest\/)|(?:\.(?:php\d?|phtml|asp|aspx|ashx|asmx|jsp|jspx|do|action|cgi|pl|py|rb|sh|bat|cmd|exe|dll|ini|cfg|conf|bak|old|orig|swp|sql|tar|gz|zip|rar|7z|pem|key|crt|log|yml|yaml|toml))$/i;
 
-// Cloud / datacenter / hosting ASN organization matcher (T-030)
-// Verified against all 282 real ASN orgs in D1 (30d): 0 false positives on normal companies or residential/business ISPs.
+// Cloud / datacenter ASN organization classification (T-030, narrowed 2026-12-09).
+// Two tiers, because a single word list was excluding real buyers:
+// - "hard": pure cloud/hosting/scanner orgs with no residential or office users
+//   (Hetzner, OVH, Alibaba/Tencent cloud, ...). Directly excluded from stats.
+// - "mixed": orgs that carry BOTH bots and real people — corporate VPN / cloud
+//   egress (Microsoft, Amazon/AWS, Google LLC) and Apple Private Relay egress
+//   (Akamai, Cloudflare, Fastly). Only excluded when the visit also looks like a
+//   bot (single page, zero interaction); see admin/analytics.js.
+// Generic words (cloud / server / hosting / vps) were REMOVED: they matched
+// ordinary company names and were a false-positive source.
 // Includes "Collyer Quay" (APNIC registered street address for Tencent Cloud / Aceville AS132203 & AS139341 in Singapore).
-export const DATACENTER_ORG_RE = /\b(?:microsoft|azure|amazon|aws|google\s*(?:cloud|llc)|alibaba|aliyun|tencent|aceville|collyer\s+quay|digitalocean|ovh|hetzner|linode|akamai|vultr|choopa|oracle\s*cloud|cloudflare|fastly|scaleway|contabo|upcloud|rackspace|softlayer|m247|rapidseedbox|quantumbeam|nuba\s+ip|pilo\s+ip|hostgator|altushost|rixhost|datacenter|data\s*center|hosting|cloud|server|servers|vps|colocation|seedbox)\b|managed\s+ip\s+space|pv-sl-hosted/i;
+export const HARD_DATACENTER_ORG_RE = /\b(?:alibaba|aliyun|tencent|aceville|collyer\s+quay|digitalocean|ovh|hetzner|linode|vultr|choopa|oracle\s*cloud|google\s*cloud|scaleway|contabo|upcloud|rackspace|softlayer|m247|rapidseedbox|quantumbeam|nuba\s+ip|pilo\s+ip|hostgator|altushost|rixhost|datacenter|data\s*center|colocation|seedbox)\b|managed\s+ip\s+space|pv-sl-hosted/i;
+export const MIXED_ORG_RE = /\b(?:microsoft|azure|amazon|aws|google\s*llc|akamai|cloudflare|fastly)\b/i;
+// Back-compat alias: now means hard datacenter only.
+export const DATACENTER_ORG_RE = HARD_DATACENTER_ORG_RE;
+
+// Returns "hard" | "mixed" | null for a stored ASN org string ("org:..." or plain).
+export function classifyDatacenterOrg(rawOrg) {
+  if (!rawOrg || typeof rawOrg !== "string") return null;
+  const clean = rawOrg.replace(/^org:/i, "").trim();
+  if (!clean) return null;
+  if (HARD_DATACENTER_ORG_RE.test(clean)) return "hard";
+  if (MIXED_ORG_RE.test(clean)) return "mixed";
+  return null;
+}
 
 export function isDatacenterOrg(rawOrg) {
-  if (!rawOrg || typeof rawOrg !== "string") return false;
-  const clean = rawOrg.replace(/^org:/i, "").trim();
-  if (!clean) return false;
-  return DATACENTER_ORG_RE.test(clean);
+  return classifyDatacenterOrg(rawOrg) === "hard";
 }
 
 export function isScannerPath(path) {
