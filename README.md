@@ -9,9 +9,10 @@
 - **多语言精炼开发信**：3 种场景（首封破冰 / 3 天跟进 / 样品与报价）× 8 种语言一键切换 + 中文对照，支持复制/本机邮箱打开 + 记入台账（不含云端自动发信）。
 
 ## 首次部署环境变量（在 Cloudflare Pages 后台配置，勿写入代码）
-- `ADMIN_AUTH_SECRET`（至少 32 字节随机字符串）
-- `ADMIN_LOGIN_EMAIL` / `ADMIN_LOGIN_PASSWORD`（与官网后台登录规则一致）
-- 可选：`CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET`（供 Muse 自动化直推线索）
+- `ADMIN_AUTH_SECRET`（必填，至少 32 字符随机字符串）
+- `ADMIN_ALLOWED_EMAIL`（必填，允许登录的管理员邮箱）
+- `ADMIN_PASSWORD`（必填，至少 12 位强密码，支持直接密码登录）
+- 可选：`SERVICE_TOKEN_ID` / `SERVICE_TOKEN_SECRET`（供 Muse 通过 `CF-Access-Client-Id` / `CF-Access-Client-Secret` 直推线索）
 - 可选：`SERPER_API_KEY`（启用 Google 云端搜客）
 
 ## 发布命令
