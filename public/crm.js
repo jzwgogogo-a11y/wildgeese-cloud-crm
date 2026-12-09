@@ -992,9 +992,9 @@
         });
     }
     const senders = Array.isArray(crmState.museSenders) ? crmState.museSenders : [];
-    // 默认发件邮箱为公司统一邮箱 info@wildgeeseworkwear.com，可切换 sales@mail。
+    // 默认发件邮箱为 sales@mail.wildgeeseworkwear.com，可切换 info@。
     const selectedSender = senders.find((x) => x.user_id === crmState.museSenderUserId)
-      || senders.find((x) => x.sender_email === "info@wildgeeseworkwear.com")
+      || senders.find((x) => x.sender_email === "sales@mail.wildgeeseworkwear.com")
       || senders.find((x) => x.user_id === crmState.currentUser.id)
       || senders[0] || null;
 
@@ -1089,7 +1089,7 @@
             <div style="display:flex;gap:4px;flex-wrap:wrap">
               ${senders.length
                 ? senders.map((x) => `<button type="button" class="crm-qchip ${selectedSender && selectedSender.user_id === x.user_id ? "on" : ""}" style="padding:2px 8px;font-size:11px" data-sender-user="${esc(x.user_id)}">${esc(x.sender_email)}${x.is_default ? "（默认）" : ""}</button>`).join("")
-                : `<span style="font-size:12px;color:#6b7280">${crmState.museSenders === null ? "正在加载已配置的发件邮箱..." : "未加载到发件邮箱，将使用公司默认邮箱 info@wildgeeseworkwear.com"}</span>`}
+                : `<span style="font-size:12px;color:#6b7280">${crmState.museSenders === null ? "正在加载已配置的发件邮箱..." : "未加载到发件邮箱，将使用公司默认邮箱 sales@mail.wildgeeseworkwear.com"}</span>`}
             </div>
           </div>
         </div>
@@ -1786,7 +1786,7 @@
   }
 
   const BATCH_SEND_MIN_SCORE = 60;
-  const BATCH_SEND_FROM = "info@wildgeeseworkwear.com";
+  const BATCH_SEND_FROM = "sales@mail.wildgeeseworkwear.com";
   const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // 批量发送首封：只发 status=new、email_count=0、有邮箱、价值分(quality_score)≥60 的线索
@@ -1946,7 +1946,7 @@
       ]);
       crmState.draftLang = draftRes.draft.lang;
       crmState.draftStage = draftRes.draft.stage || targetStage;
-      renderOutreachModal(lead, draftRes.draft, histRes.logs || [], histRes.fromEmail || "info@wildgeeseworkwear.com", fetchDraft, settingsRes.senderAccounts || []);
+      renderOutreachModal(lead, draftRes.draft, histRes.logs || [], histRes.fromEmail || "sales@mail.wildgeeseworkwear.com", fetchDraft, settingsRes.senderAccounts || []);
     };
 
     try {
@@ -2003,7 +2003,7 @@
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 2px">
             <span style="font-size:12px;color:#6b7280">发件邮箱：</span>
             <select class="crm-in" id="out-from" style="width:auto">
-              ${(senderAccounts && senderAccounts.length ? senderAccounts : [{ sender_email: fromEmail, configured: false }]).map((a) => `<option value="${esc(a.sender_email)}" ${a.sender_email === ((senderAccounts || []).find((x) => x.configured && x.sender_email === "info@wildgeeseworkwear.com") ? "info@wildgeeseworkwear.com" : ((senderAccounts || []).find((x) => x.configured) || {}).sender_email || fromEmail) ? "selected" : ""}>${esc(a.sender_email)}${a.configured ? "" : "（未在后台配置密码）"}</option>`).join("")}
+              ${(senderAccounts && senderAccounts.length ? senderAccounts : [{ sender_email: fromEmail, configured: false }]).map((a) => `<option value="${esc(a.sender_email)}" ${a.sender_email === ((senderAccounts || []).find((x) => x.configured && x.sender_email === "sales@mail.wildgeeseworkwear.com") ? "sales@mail.wildgeeseworkwear.com" : ((senderAccounts || []).find((x) => x.configured) || {}).sender_email || fromEmail) ? "selected" : ""}>${esc(a.sender_email)}${a.configured ? "" : "（未在后台配置密码）"}</option>`).join("")}
             </select>
             <span style="font-size:12px;color:#6b7280">选已配置的即可点「直接发送」，不用打开 Gmail；直发的邮件带打开/点击追踪</span>
           </div>

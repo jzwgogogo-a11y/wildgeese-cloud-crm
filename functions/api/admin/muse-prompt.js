@@ -203,9 +203,9 @@ return jsonResponse({ ok: false, error: "invalid_json"}, 400);
 }
 body = body && typeof body === "object"? body: {};
 
-// 发件邮箱只用公司邮箱：默认 info@wildgeeseworkwear.com，前端传
-// senderUserId=sales@mail.wildgeeseworkwear.com 时用 sales@mail；
-// 传旧的个人账号 id 或不传都回落到 info@ 默认（个人发信配置已去掉）。
+// 发件邮箱只用公司邮箱：默认 sales@mail.wildgeeseworkwear.com，前端传
+// senderUserId=info@wildgeeseworkwear.com 时用 info@；
+// 传旧的个人账号 id 或不传都回落到 sales@mail 默认（个人发信配置已去掉）。
 const requestedSenderId = String(body.senderUserId || "").trim().toLowerCase();
 const COMPANY_SENDER_EMAILS = ["info@wildgeeseworkwear.com", "sales@mail.wildgeeseworkwear.com"];
 const senderEmailChoice = COMPANY_SENDER_EMAILS.includes(requestedSenderId)

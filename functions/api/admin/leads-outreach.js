@@ -540,7 +540,7 @@ export async function onRequestGet(context) {
   const leadId = Number(url.searchParams.get("leadId"));
   const userId = (context.data && context.data.user && context.data.user.id) || "jiangziwen";
   const userSettings = await getUserMailSettings(env, userId);
-  const fromEmail = (env && env.OUTREACH_FROM_EMAIL) || "info@wildgeeseworkwear.com";
+  const fromEmail = (env && env.OUTREACH_FROM_EMAIL) || "sales@mail.wildgeeseworkwear.com";
 
   await ensureTrackingSchema(env);
   try {
@@ -610,7 +610,7 @@ async function handleOutreachPost(context) {
       const values = placeholderValues(lead, lang, userSettings);
       draft = { ...draft, subject: tpl.subject ? fillTemplate(tpl.subject, values) : draft.subject, body: tpl.body ? fillTemplate(tpl.body, values) : draft.body, customTemplate: true };
     }
-    return jsonResponse({ ok: true, draft, to: lead.email || "", fromEmail: "info@wildgeeseworkwear.com" });
+    return jsonResponse({ ok: true, draft, to: lead.email || "", fromEmail: "sales@mail.wildgeeseworkwear.com" });
   }
 
   if (action === "log_manual") {
@@ -624,7 +624,7 @@ async function handleOutreachPost(context) {
       return jsonResponse({ ok: false, error: "subject_and_body_required" }, 400);
     }
 
-    const fromAddr = (env && env.OUTREACH_FROM_EMAIL) || "info@wildgeeseworkwear.com";
+    const fromAddr = (env && env.OUTREACH_FROM_EMAIL) || "sales@mail.wildgeeseworkwear.com";
     const operator = (context.data && context.data.user && context.data.user.name) || "蒋子文";
     const prevCount = Number(lead.email_count || 0);
     const followDays = prevCount === 0 ? 3 : prevCount === 1 ? 7 : 14;
@@ -649,7 +649,7 @@ async function handleOutreachPost(context) {
     const toEmail = String(body.to || lead.email || "").trim().toLowerCase();
     const subject = String(body.subject || "").trim().slice(0, 200);
     const emailBody = String(body.body || "").trim().slice(0, 8000);
-    const fromAddr = normalizeEmail(body.fromEmail || "info@wildgeeseworkwear.com");
+    const fromAddr = normalizeEmail(body.fromEmail || "sales@mail.wildgeeseworkwear.com");
     if (!toEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) {
       return jsonResponse({ ok: false, error: "invalid_to_email", message: "收件邮箱格式不正确" }, 400);
     }

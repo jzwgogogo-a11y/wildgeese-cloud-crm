@@ -4,12 +4,13 @@ import { ensureColumns } from "../_schema.js";
 import { listSenderAccounts, saveSenderCredential, deleteSenderCredential, sendViaSmtp } from "../_smtp.js";
 const TPL_EXTRA=[["crm_user_settings","templates_json","TEXT DEFAULT '{}'"]];
 
-// 公司统一发件邮箱：开发信默认从 info@ 发出；页面已去掉个人发信配置，
-// 发件选项只剩公司邮箱（info@ / sales@mail）。个人设置表仅保留签名与模板数据。
+// 公司默认发件邮箱：开发信默认从 sales@mail 发出（info@ 仍可切换）；页面已去掉个人发信配置，
+// 发件选项只剩公司邮箱（sales@mail / info@）。个人设置表仅保留签名与模板数据。
+// 导出名 INFO_SENDER 为历史命名，保留以免改动各处 import。
 export const INFO_SENDER = {
-  user_id: "info",
+  user_id: "sales",
   name: "WILD GEESE",
-  sender_email: "info@wildgeeseworkwear.com",
+  sender_email: "sales@mail.wildgeeseworkwear.com",
   sender_name: "WILD GEESE"
 };
 
@@ -20,7 +21,7 @@ export function normalizeSenderEmail(email) {
 }
 
 const DEFAULTS = {
-  sender_email: "info@wildgeeseworkwear.com",
+  sender_email: "sales@mail.wildgeeseworkwear.com",
   sender_name: "Wild Geese Workwear",
   whatsapp: "+86 18552709488",
   phone: "+86 15050511528"
@@ -56,7 +57,7 @@ export async function onRequestGet(context) {
   // 公司发件邮箱一次性配置状态（已配置/未配置，不含任何密码信息）
   let senderAccounts = [];
   try { senderAccounts = await listSenderAccounts(env); } catch {}
-  // 自动化搜客「发件邮箱」选择只用公司邮箱：info@ 置顶为默认，其次 sales@mail
+  // 自动化搜客「发件邮箱」选择只用公司邮箱：sales@mail 为默认并置顶，其次 info@
   // 及其他已配置的公司地址；不再提供个人账号发件选项。
   const senders = senderAccounts.map((a) => ({
     user_id: a.sender_email,
@@ -66,6 +67,7 @@ export async function onRequestGet(context) {
     is_default: a.sender_email === INFO_SENDER.sender_email,
     direct_send: Boolean(a.configured)
   }));
+  senders.sort((a, b) => Number(b.is_default) - Number(a.is_default));
   if (!senders.length) senders.push({ ...INFO_SENDER, user_id: INFO_SENDER.sender_email, is_default: true, direct_send: false });
   return jsonResponse({ ok: true, user: currentUser, settings, senders, senderAccounts });
 }
