@@ -55,7 +55,21 @@
   };
 
   const MARKET_PRESETS = ["Germany", "欧盟德语区 (DE/AT/CH)", "USA & Canada", "中东海湾 (UAE/Qatar/Saudi)", "东南亚 (PH/SG/MY)"];
-  const PRODUCT_KEYWORD_PRESETS = ["hi-vis vest", "hi-vis jacket", "hi-vis hoodie", "hi-vis polo shirt", "hi-vis t-shirt", "hi-vis trousers", "hi-vis rainwear", "FR workwear", "hi-vis winter jacket", "women's hi-vis workwear", "recycled hi-vis workwear", "reflective workwear"];
+  // value 为实际填入输入框/传给搜客指令的英文关键词；label 仅作中文对照显示，不进入搜索词
+  const PRODUCT_KEYWORD_PRESETS = [
+    { value: "hi-vis vest", label: "高可视反光背心" },
+    { value: "hi-vis jacket", label: "高可视反光夹克" },
+    { value: "hi-vis hoodie", label: "高可视反光连帽衫" },
+    { value: "hi-vis polo shirt", label: "高可视反光Polo衫" },
+    { value: "hi-vis t-shirt", label: "高可视反光T恤" },
+    { value: "hi-vis trousers", label: "高可视反光长裤" },
+    { value: "hi-vis rainwear", label: "高可视反光雨衣" },
+    { value: "FR workwear", label: "阻燃工作服" },
+    { value: "hi-vis winter jacket", label: "高可视冬季防寒夹克" },
+    { value: "women's hi-vis workwear", label: "女款高可视工作服" },
+    { value: "recycled hi-vis workwear", label: "再生面料高可视工作服" },
+    { value: "reflective workwear", label: "反光工作服" }
+  ];
   const INDUSTRY_PRESETS = ["劳保用品", "工业制造", "建筑施工", "物流仓储", "能源化工", "市政环卫"];
   const CUSTOMER_TYPE_OPTIONS = ["劳保分销商", "品牌商", "终端采购"];
   const DEFAULT_PRODUCT_KEYWORDS = "hi-vis vest, hi-vis jacket, hi-vis hoodie, hi-vis rainwear, FR workwear";
@@ -814,7 +828,7 @@
             <span class="crm-cfg-label">4. 产品关键词（多个词用逗号分隔）</span>
             <input class="crm-in" id="muse-keywords-in" value="${esc(productKeywords)}" placeholder="例如：hi-vis vest, hi-vis jacket" />
             <div style="display:flex;gap:4px;flex-wrap:wrap">
-              ${PRODUCT_KEYWORD_PRESETS.map((k) => `<button type="button" class="crm-qchip ${keywordList.includes(k.toLowerCase()) ? "on" : ""}" style="padding:2px 8px;font-size:11px" data-keyword-preset="${esc(k)}">${esc(k)}</button>`).join("")}
+              ${PRODUCT_KEYWORD_PRESETS.map((k) => `<button type="button" class="crm-qchip ${keywordList.includes(k.value.toLowerCase()) ? "on" : ""}" style="padding:2px 8px;font-size:11px" data-keyword-preset="${esc(k.value)}">${esc(k.value)} / ${esc(k.label)}</button>`).join("")}
             </div>
           </div>
 
