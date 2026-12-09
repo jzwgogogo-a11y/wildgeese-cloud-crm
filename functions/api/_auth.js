@@ -9,15 +9,22 @@
 const SESSION_COOKIE_NAME = "__Host-wg_admin_session";
 
 export const CRM_USERS = [
-  { id: "jiangziwen", name: "蒋子文" },
-  { id: "chenbohan", name: "陈波含" }
+  { id: "jiangziwen", name: "蒋子文", aliases: ["jiangziwen", "蒋子文", "jzw"] },
+  { id: "chenbohan", name: "陈波含", aliases: ["chenbohan", "陈波含", "cbh"] }
 ];
 
-export function resolveCrmUser(input) {
+export function findCrmUserStrict(input) {
   const raw = String(input || "").trim();
+  if (!raw) return null;
   const low = raw.toLowerCase();
-  if (low === "chenbohan" || raw === "陈波含") return CRM_USERS[1];
-  return CRM_USERS[0];
+  for (const u of CRM_USERS) {
+    if (u.id === low || u.name === raw || u.aliases.includes(low)) return u;
+  }
+  return null;
+}
+
+export function resolveCrmUser(input) {
+  return findCrmUserStrict(input) || CRM_USERS[0];
 }
 
 const WEAK_PASSWORDS = new Set([
@@ -239,17 +246,14 @@ export function renderLoginPage() {
       <span class="badge">Admin</span>
     </div>
     <h1>管理后台登录</h1>
-    <p>请输入后台管理密码或使用管理员邮箱验证码登录（保持 30 天有效）。</p>
+    <p>请输入您的账号与密码登录（保持 30 天有效）。</p>
 
-    <!-- 默认：固定密码登录 -->
+    <!-- 默认：账号密码登录 -->
     <div id="mode-pass">
-      <label>选择登录账号</label>
-      <div class="user-pick" id="user-pick">
-        <button type="button" class="user-opt on" data-u="jiangziwen">蒋子文</button>
-        <button type="button" class="user-opt" data-u="chenbohan">陈波含</button>
-      </div>
-      <label for="login-pass">管理密码</label>
-      <input type="password" id="login-pass" placeholder="请输入管理密码" autocomplete="current-password">
+      <label for="login-user">账号</label>
+      <input type="text" id="login-user" placeholder="如：jiangziwen / chenbohan 或姓名" autocomplete="username">
+      <label for="login-pass">密码</label>
+      <input type="password" id="login-pass" placeholder="请输入登录密码" autocomplete="current-password">
       <button type="button" id="pass-login-btn">立即登录</button>
       <button type="button" class="switch-link" id="to-otp-btn">或使用管理员邮箱验证码登录</button>
     </div>
@@ -273,15 +277,9 @@ export function renderLoginPage() {
   </div>
   <script>
     (function() {
+      const userEl = document.getElementById('login-user');
       const passEl = document.getElementById('login-pass');
       const passBtn = document.getElementById('pass-login-btn');
-      let selectedUser = 'jiangziwen';
-      document.querySelectorAll('#user-pick .user-opt').forEach(btn => {
-        btn.addEventListener('click', () => {
-          selectedUser = btn.dataset.u || 'jiangziwen';
-          document.querySelectorAll('#user-pick .user-opt').forEach(b => b.classList.toggle('on', b === btn));
-        });
-      });
       const modePass = document.getElementById('mode-pass');
       const modeOtp = document.getElementById('mode-otp');
       const emailEl = document.getElementById('login-email');
@@ -298,18 +296,20 @@ export function renderLoginPage() {
       }
 
       async function doPassLogin() {
+        const username = userEl.value.trim();
         const password = passEl.value;
-        if (!password) { setMsg('请输入管理密码', true); return; }
+        if (!username) { setMsg('请输入账号', true); return; }
+        if (!password) { setMsg('请输入密码', true); return; }
         passBtn.disabled = true;
         setMsg('正在验证...', false);
         try {
           const r = await fetch('/api/auth/otp', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'password', user: selectedUser, password })
+            body: JSON.stringify({ action: 'password', username, password })
           });
           const d = await r.json();
-          if (!d.ok) throw new Error(d.message || '密码错误');
+          if (!d.ok) throw new Error(d.message || '账号或密码错误');
           setMsg('登录成功，正在进入后台...', false);
           window.location.reload();
         } catch (e) {
@@ -319,6 +319,7 @@ export function renderLoginPage() {
       }
 
       passBtn.addEventListener('click', doPassLogin);
+      userEl.addEventListener('keydown', e => { if (e.key === 'Enter') passEl.focus(); });
       passEl.addEventListener('keydown', e => { if (e.key === 'Enter') doPassLogin(); });
 
       document.getElementById('to-otp-btn').addEventListener('click', () => {
@@ -431,14 +432,12 @@ async function handleOtpRequestInner(context) {
     return jsonResp({ ok: true }, 200, { "Set-Cookie": clearCookie });
   }
 
-  // 2. Fixed password login (shared ADMIN_PASSWORD for both 蒋子文 & 陈波含, zero extra config)
+  // 2. Independent username + password login (蒋子文 -> ADMIN_PASSWORD; 陈波含 -> CHENBOHAN_PASSWORD)
   if (body.action === "password") {
-    const expectedPass = typeof env.ADMIN_PASSWORD === "string" ? env.ADMIN_PASSWORD : "";
-    if (expectedPass.length < 10 || WEAK_PASSWORDS.has(expectedPass.toLowerCase())) {
-      return jsonResp({ ok: false, error: "password_disabled", message: "后台固定密码未设置，请使用邮箱验证码登录" }, 403);
-    }
+    const rawUser = String(body.username || body.user || body.owner || "").trim();
+    const picked = findCrmUserStrict(rawUser) || (rawUser.toLowerCase() === allowedEmail ? CRM_USERS[0] : null);
 
-    // Global circuit breaker: max 30 password failures across all IPs in 1 hour -> pause password login for 1 hour
+    // Global circuit breaker: max 30 password failures across all IPs in 1 hour
     const globalFails = await countWindowEvents(env.DB, "pw_fail:global", 3600);
     if (globalFails >= 30) {
       return jsonResp({ ok: false, error: "rate_limited", message: "全站密码尝试错误过多，密码登录已暂停 1 小时，请改用邮箱验证码登录" }, 429);
@@ -451,13 +450,26 @@ async function handleOtpRequestInner(context) {
     }
     await recordWindowEvent(env.DB, `pw_try:${ip}`);
 
+    if (!picked) {
+      await recordWindowEvent(env.DB, "pw_fail:global");
+      return jsonResp({ ok: false, error: "unauthorized", message: "账号不存在（支持 jiangziwen / chenbohan 或中文姓名）" }, 401);
+    }
+
+    const expectedPass = picked.id === "chenbohan"
+      ? (typeof env.CHENBOHAN_PASSWORD === "string" ? env.CHENBOHAN_PASSWORD : "")
+      : (typeof env.ADMIN_PASSWORD === "string" ? env.ADMIN_PASSWORD : "");
+
+    if (expectedPass.length < 10 || WEAK_PASSWORDS.has(expectedPass.toLowerCase())) {
+      const envHint = picked.id === "chenbohan" ? "CHENBOHAN_PASSWORD" : "ADMIN_PASSWORD";
+      return jsonResp({ ok: false, error: "password_disabled", message: `${picked.name}的登录密码尚未配置（请在 Cloudflare 环境变量设置 ${envHint}，至少 10 位）` }, 403);
+    }
+
     const inputPass = typeof body.password === "string" ? body.password : "";
     if (!timingSafeEqualStr(inputPass, expectedPass)) {
       await recordWindowEvent(env.DB, "pw_fail:global");
-      return jsonResp({ ok: false, error: "unauthorized", message: "密码错误" }, 401);
+      return jsonResp({ ok: false, error: "unauthorized", message: "账号或密码错误" }, 401);
     }
 
-    const picked = resolveCrmUser(body.user || body.owner);
     const sessionToken = await createSessionToken(secret, picked.id);
     const cookie = `${SESSION_COOKIE_NAME}=${sessionToken}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`;
     return jsonResp({ ok: true, user: picked }, 200, { "Set-Cookie": cookie });

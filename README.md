@@ -11,7 +11,8 @@
 ## 首次部署环境变量（在 Cloudflare Pages 后台配置，勿写入代码）
 - `ADMIN_AUTH_SECRET`（必填，至少 32 字符随机字符串）
 - `ADMIN_ALLOWED_EMAIL`（必填，允许登录的管理员邮箱）
-- `ADMIN_PASSWORD`（必填，至少 12 位强密码，支持直接密码登录）
+- `ADMIN_PASSWORD`（必填，蒋子文登录密码，至少 10 位强密码；账号支持 `jiangziwen` / `蒋子文`）
+- `CHENBOHAN_PASSWORD`（必填，陈波含独立登录密码，至少 10 位强密码；账号支持 `chenbohan` / `陈波含`）
 - 可选：`SERVICE_TOKEN_ID` / `SERVICE_TOKEN_SECRET`（供 Muse 通过 `CF-Access-Client-Id` / `CF-Access-Client-Secret` 直推线索）
 - 可选：`SERPER_API_KEY`（启用 Google 云端搜客）
 
