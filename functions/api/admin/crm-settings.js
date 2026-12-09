@@ -33,7 +33,19 @@ export async function onRequestGet(context) {
   const { env } = context;
   const currentUser = (context.data && context.data.user) || CRM_USERS[0];
   const settings = await getUserMailSettings(env, currentUser.id);
-  return jsonResponse({ ok: true, user: currentUser, settings });
+  // 全部已配置账号的发件邮箱，供自动化搜客「发件邮箱」选择使用；
+  // 数据源与本页发信设置一致，某个账号改了发件邮箱后选项自动更新。
+  const senders = [];
+  for (const u of CRM_USERS) {
+    const s = u.id === currentUser.id ? settings : await getUserMailSettings(env, u.id);
+    senders.push({
+      user_id: u.id,
+      name: u.name,
+      sender_email: s.sender_email,
+      sender_name: s.sender_name
+    });
+  }
+  return jsonResponse({ ok: true, user: currentUser, settings, senders });
 }
 
 export async function onRequestPut(context) {

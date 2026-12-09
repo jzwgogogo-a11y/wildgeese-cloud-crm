@@ -80,7 +80,9 @@
     museProductKeywords: DEFAULT_PRODUCT_KEYWORDS,
     museIndustry: DEFAULT_INDUSTRY,
     museCustomerTypes: [...CUSTOMER_TYPE_OPTIONS],
-    museShowPrompt: false,
+    museSenderUserId: "",
+    museSenders: null,
+    museSendersLoading: false,
     activeLead: null,
     draftLang: "en",
     draftStage: "intro",
@@ -658,92 +660,6 @@
     });
   }
 
-  function buildUnifiedMusePrompt() {
-    const target = crmState.museTarget || "Germany";
-    const count = getMuseTargetCount();
-    const minScore = getMuseMinScore();
-    const productKeywords = getMuseProductKeywords();
-    const industry = getMuseIndustry();
-    const customerTypes = getMuseCustomerTypes().join(" / ");
-    const userId = crmState.currentUser.id || "jiangziwen";
-
-    const cGoogle = Math.max(2, Math.round(count * 0.35));
-    const cExpo = Math.max(2, Math.round(count * 0.25));
-    const cMaps = Math.max(1, Math.round(count * 0.15));
-    const cTender = Math.max(1, Math.round(count * 0.15));
-    const cCustoms = Math.max(1, count - cGoogle - cExpo - cMaps - cTender);
-
-    return `你是 WILD GEESE（宿迁赛德宝科技有限公司，https://wildgeeseworkwear.com）的专业外贸 B2B 全自动获客引擎。
-核心卖点：2008 年建厂、BSCI 验厂、OEKO-TEX Standard 100 认证，主营 EN ISO 20471 / ANSI 107 高可视反光服、EN 343 防水透气雨衣、FR 阻燃服、EN 1149 防静电与 EN 13034 防化服，支持 OEM/ODM 贴牌，MOQ 低至 100 件。
-
-【本次全自动融合搜客任务】
-- 目标市场：${target}
-- 产品关键词：${productKeywords}（挖掘与筛选时优先围绕这些产品词，多个词用逗号分隔）
-- 目标行业：${industry}
-- 客户类型：${customerTypes}（只收录这些类型的买家，与线索库品类一致）
-- 达标数量（核心硬指标）：净新增并成功入库 **${count} 家**（重复跳过或低分淘汰的不计入达标数，若不够必须自动补抓！）
-- 最低线索价值门槛：**≥ ${minScore} 分**（后端按 80 分冷线索画像自动质检，低于 ${minScore} 分会被拦截不入库）
-- 入库归属账号：${userId}（密码：<这里填入你的登录密码>）
-
-【第一步：5 大获客途径协同挖掘（自动轮询补位）】
-请不要局限于单一渠道，按以下参考配比并行挖掘【${target}】的 B2B 劳保/工装买家（行业：${industry}；客户类型：${customerTypes}；产品关键词：${productKeywords}）（某途径不足时自动向其他途径补位）：
-1. google（约 ${cGoogle} 家）：Google 精准语法搜 PPE Distributor / Importer / Hi-Vis Workwear / Private Label / Arbeitsschutz 官网与 Impressum，并优先用产品关键词（${productKeywords}）与目标行业（${industry}）组合搜索。
-2. expo（约 ${cExpo} 家）：全球劳保展会展商与品牌商（A+A Düsseldorf、NSC Safety Congress、Intersec、Safety & Health Expo 等）。
-3. maps（约 ${cMaps} 家）：Google Maps 本地工业劳保批发商、Workwear Wholesaler、Safety Equipment Supplier。
-4. tender（约 ${cTender} 家）：政府/基建/能源/市政/世界银行防护工装招标中标商与大宗承包商。
-5. customs（约 ${cCustoms} 家）：海关提单进口商、行业协会会员名录与垂直企业库。
-※ 严禁收录中国同行工厂、黄页聚合站、无真实邮箱的空壳站，严禁编造邮箱。
-
-【第二步：自动串联 LinkedIn 决策人补全（确保跨过 ${minScore} 分门槛）】
-CRM 冷线索评分规则（静态满分 80 分，必须达到 ≥ ${minScore} 分才算有效）：
-- 联系可达性（25 分）：个人企业直达邮箱 +18 / 采购部门邮箱(purchasing@/einkauf@) +14 / 泛邮箱(info@/sales@) +8 / 免费邮箱 +3；有电话或 WhatsApp +7。
-- 决策人明确度（20 分）：有姓名+决策职级(Buyer/Purchasing Manager/MD/Owner/Geschäftsführer) +20；仅有姓名 +12。
-- 业务与产品匹配（25 分）：核心劳保品类 +12；OEM/自有品牌贴牌 +8；B2B 经销商/进口商/中标商身份 +5。
-- 市场与企业背书（10 分）：高价值市场 +5；有效独立官网/展会或招标背书 +5。
-因此：凡是只抓到 info@/sales@ 的高潜力公司，请自动联动 LinkedIn 与官网 Impressum/Team 页补全采购经理或老板姓名、职位（contact_title）及直达邮箱/电话，将其推过 ${minScore} 分门槛后再推送！
-
-【第三步：直推云端 CRM 并循环补抓至净增达标】
-1) 登录获取 30 天有效 Cookie：
-POST https://crm.wildgeeseworkwear.com/api/auth/otp
-Content-Type: application/json
-Body: {"action":"password","username":"${userId}","password":"<这里填入你的登录密码>"}
-从响应头提取 Set-Cookie 中的 __Host-wg_admin_session=...
-
-2) 携带 Cookie 批量推送（后端会自动全局防撞单去重 + 实时打分拦截低于 ${minScore} 分的线索）：
-POST https://crm.wildgeeseworkwear.com/api/admin/leads
-Content-Type: application/json
-Cookie: __Host-wg_admin_session=<上一步拿到的值>
-Body:
-{
-  "source": "muse",
-  "targetMarket": "${target}",
-  "targetCount": ${count},
-  "minScore": ${minScore},
-  "items": [
-    {
-      "company": "公司全称",
-      "contact": "决策人真实姓名",
-      "contact_title": "Purchasing Manager / Managing Director / Buyer",
-      "email": "核实到的直达或采购邮箱",
-      "phone": "公司电话（尽量提供，+7分）",
-      "whatsapp": "WhatsApp（如有）",
-      "website": "https://对方官网首页",
-      "country": "国家英文名（如 Germany / Qatar / USA）",
-      "business_type": "PPE Distributor / Importer / Private Label / Tender Winner",
-      "product_tags": "反光服,防水雨衣,OEM贴牌",
-      "muse_channel": "google | expo | maps | tender | customs | linkedin",
-      "notes": "一句话中文主营说明、来源依据与切入点"
-    }
-  ]
-}
-
-3) 达标校验：检查响应中的 inserted、skipped、filteredLowScore、avgScore。若累计 inserted < ${count}，请继续补抓并推送下一批，直到累计净新增达标数 ≥ ${count} 家才算完成任务！
-（兜底：若当前环境无法直接 POST，请直接输出完整 items JSON 数组给我，我去后台一键粘贴导入。）
-
-【第四步：任务完成汇报】
-请汇报：1) 累计净新增入库数、去重跳过数、低分过滤数与平均分；2) 各途径入库占比；3) 本批最值得立即发信的 Top 5 A 级客户。`;
-  }
-
   function renderMuseTab(container) {
     const target = crmState.museTarget || "Germany";
     const count = getMuseTargetCount();
@@ -753,7 +669,21 @@ Body:
     const industry = getMuseIndustry();
     const customerTypes = getMuseCustomerTypes();
     const userName = crmState.currentUser.name || "蒋子文";
-    const promptText = buildUnifiedMusePrompt();
+    // 发件邮箱选项来自后端已配置的账号发信设置（与「发信邮箱与签名」页同一数据源）
+    if (crmState.museSenders === null && !crmState.museSendersLoading) {
+      crmState.museSendersLoading = true;
+      apiJson("/api/admin/crm-settings")
+        .then((res) => { crmState.museSenders = Array.isArray(res.senders) ? res.senders : []; })
+        .catch(() => { crmState.museSenders = []; })
+        .finally(() => {
+          crmState.museSendersLoading = false;
+          if (crmState.tab === "muse") renderCrm();
+        });
+    }
+    const senders = Array.isArray(crmState.museSenders) ? crmState.museSenders : [];
+    const selectedSender = senders.find((x) => x.user_id === crmState.museSenderUserId)
+      || senders.find((x) => x.user_id === crmState.currentUser.id)
+      || senders[0] || null;
 
     const runsHtml = crmState.recentRuns.length
       ? crmState.recentRuns.map((r) => {
@@ -793,11 +723,10 @@ Body:
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px">
           <div>
             <h3>自动化多途径搜客流水线（Muse 融合引擎）</h3>
-            <p class="sub" style="margin-bottom:0">无需手动切换渠道。只需设定<b>目标市场、达标数量、最低价值分、产品关键词、行业与客户类型</b>，Muse 会自动融合 5 大获客途径 + LinkedIn 补决策人，全库防撞单并直推写入「获客线索」，直到净新增达标才算完成任务。</p>
+            <p class="sub" style="margin-bottom:0">无需手动切换渠道。只需设定<b>目标市场、达标数量、最低价值分、产品关键词、行业、客户类型与发件邮箱</b>，Muse 会自动融合 5 大获客途径并通过官网与公开名录补决策人，全库防撞单并直推写入「获客线索」，直到净新增达标才算完成任务。</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button type="button" class="crm-btn primary" id="copy-muse-prompt">一键复制全自动指令</button>
-            <button type="button" class="crm-btn" id="toggle-muse-prompt">${crmState.museShowPrompt ? "收起完整指令" : "查看完整指令"}</button>
             <button type="button" class="crm-btn" id="open-import-from-muse">手动导入 JSON</button>
           </div>
         </div>
@@ -856,6 +785,15 @@ Body:
               ${CUSTOMER_TYPE_OPTIONS.map((t) => `<button type="button" class="crm-qchip ${customerTypes.includes(t) ? "on" : ""}" style="padding:2px 8px;font-size:11px" data-customer-type="${esc(t)}">${esc(t)}</button>`).join("")}
             </div>
           </div>
+
+          <div class="crm-cfg-group" style="flex:1;min-width:260px">
+            <span class="crm-cfg-label">7. 发件邮箱（首封开发信从这个邮箱发）</span>
+            <div style="display:flex;gap:4px;flex-wrap:wrap">
+              ${senders.length
+                ? senders.map((x) => `<button type="button" class="crm-qchip ${selectedSender && selectedSender.user_id === x.user_id ? "on" : ""}" style="padding:2px 8px;font-size:11px" data-sender-user="${esc(x.user_id)}">${esc(x.name)} · ${esc(x.sender_email)}</button>`).join("")
+                : `<span style="font-size:12px;color:#6b7280">${crmState.museSenders === null ? "正在加载已配置的发件邮箱..." : "未加载到发件邮箱，将使用当前账号的发信设置"}</span>`}
+            </div>
+          </div>
         </div>
 
         <div class="crm-flow-wrap">
@@ -883,8 +821,8 @@ Body:
 
           <div class="crm-flow-node">
             <div class="crm-flow-step"><span>STEP 03</span><span>深度提纯</span></div>
-            <div class="crm-flow-title">LinkedIn 补决策人</div>
-            <div class="crm-flow-desc">自动拦截仅含 info@/sales@ 的高潜力公司，联动官网 Impressum 与 LinkedIn 补全采购/老板姓名、职级与直达邮箱。</div>
+            <div class="crm-flow-title">官网补决策人</div>
+            <div class="crm-flow-desc">自动拦截仅含 info@/sales@ 的高潜力公司，通过官网 Impressum/Team/Contact 页与展会、协会名录补全采购/老板姓名、职级与直达邮箱（暂不走 LinkedIn）。</div>
             <div class="crm-flow-badges"><span class="crm-flow-badge">泛邮箱升直达</span><span class="crm-flow-badge">补职级+电话</span></div>
             <div class="crm-flow-arrow">→</div>
           </div>
@@ -905,7 +843,6 @@ Body:
           </div>
         </div>
 
-        ${crmState.museShowPrompt ? `<div style="margin-top:12px"><div style="font-size:12px;font-weight:600;color:#475569;margin-bottom:6px">完整 Muse 融合指令预览（点击上方「一键复制全自动指令」直接发送给 Muse）：</div><div class="crm-code" id="muse-prompt-box">${esc(promptText)}</div></div>` : ""}
       </div>
 
       <div class="crm-grid-2">
@@ -999,13 +936,34 @@ Body:
         renderCrm();
       });
     });
-    document.getElementById("toggle-muse-prompt").addEventListener("click", () => {
-      crmState.museShowPrompt = !crmState.museShowPrompt;
-      renderCrm();
+    container.querySelectorAll("[data-sender-user]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        crmState.museSenderUserId = btn.dataset.senderUser;
+        renderCrm();
+      });
     });
     document.getElementById("copy-muse-prompt").addEventListener("click", async () => {
-      await navigator.clipboard.writeText(promptText);
-      toast(`已复制 Muse 融合指令（${target} · ${industry} · ${customerTypes.join("/")} · 产品词：${productKeywords} · 净增 ${count} 家 · ≥${minScore}分）`);
+      try {
+        // 完整指令由后端生成，前端只传配置参数，不展示完整提示词
+        const res = await apiJson("/api/admin/muse-prompt", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            target,
+            count,
+            minScore,
+            productKeywords,
+            industry,
+            customerTypes,
+            senderUserId: selectedSender ? selectedSender.user_id : crmState.currentUser.id
+          })
+        });
+        await navigator.clipboard.writeText(res.prompt || "");
+        const senderEmail = (res.summary && res.summary.senderEmail) || (selectedSender && selectedSender.sender_email) || "";
+        toast(`已复制 Muse 融合指令（${target} · ${industry} · ${customerTypes.join("/")} · 产品词：${productKeywords} · 发件邮箱：${senderEmail} · 净增 ${count} 家 · ≥${minScore}分）`);
+      } catch (e) {
+        toast("生成指令失败：" + e.message, true);
+      }
     });
     document.getElementById("open-import-from-muse").addEventListener("click", openImportModal);
   }
