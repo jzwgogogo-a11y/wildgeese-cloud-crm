@@ -1026,14 +1026,27 @@
         </div>
         <div class="crm-card" style="max-width:620px;margin-top:14px">
           <h3>开发信模板（可编辑，留空用默认）</h3>
-          <p class="sub">按场景 × 语种保存你自己的话术，写开发信时自动套用。可用占位符：{company} 公司、{contact} 联系人、{country} 国家、{sender_name} 署名。清空保存即恢复默认模板。</p>
+          <p class="sub">按场景 × 语种保存你自己的话术，写开发信时按每个客户的信息自动替换，每封不一样。点下面占位符可插入正文；字段为空时自动省略，不会留空白。清空保存即恢复默认模板（默认模板已带个性化开场句）。</p>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px" id="tpl-placeholders">
+            ${[["{personalized_intro}","个性化开场句（按客户类型+产品+国家自动生成）"],["{company}","公司"],["{contact}","联系人"],["{contact_title}","联系人职位"],["{country}","国家"],["{customer_type}","客户类型"],["{business_type}","业务类型原文"],["{products}","客户经营/匹配产品"],["{product_tags}","品类标签"],["{website}","客户官网域名"],["{source}","获客途径"],["{notes}","备注"],["{owner}","负责人"],["{greeting}","称呼"],["{sender_name}","署名"]].map(([ph,label]) => `<button type="button" class="crm-btn" data-tpl-ph="${ph}" title="${label}" style="font-size:12px;padding:4px 8px">${ph} ${label}</button>`).join("")}
+          </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
             <select class="crm-in" id="tpl-stage" style="width:auto"><option value="intro">首封破冰</option><option value="followup">3天跟进</option><option value="sample">样品与报价推进</option></select>
             <select class="crm-in" id="tpl-lang" style="width:auto">${Object.entries(LANG_LABEL).map(([k,v]) => `<option value="${k}">${v}</option>`).join("")}</select>
           </div>
           <input class="crm-in" id="tpl-subject" placeholder="主题（留空用默认）" style="margin-bottom:8px" />
           <textarea class="crm-ta" id="tpl-body" rows="8" placeholder="正文（留空用默认）"></textarea>
-          <div style="display:flex;justify-content:flex-end;margin-top:10px"><button type="button" class="crm-btn primary" id="tpl-save-btn">保存模板</button></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
+            <select class="crm-in" id="tpl-preview-lead" style="width:auto;max-width:260px"><option value="">选一家真实客户预览…</option></select>
+            <button type="button" class="crm-btn" id="tpl-preview-btn">预览效果</button>
+            <span style="flex:1"></span>
+            <button type="button" class="crm-btn primary" id="tpl-save-btn">保存模板</button>
+          </div>
+          <div id="tpl-preview" style="display:none;margin-top:12px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:12px">
+            <div style="font-size:12px;color:#6b7280;margin-bottom:6px" id="tpl-preview-meta"></div>
+            <div style="font-weight:600;margin-bottom:8px" id="tpl-preview-subject"></div>
+            <div style="white-space:pre-wrap;font-size:13px;line-height:1.6" id="tpl-preview-body"></div>
+          </div>
           ${(crmState.templateStats || []).length ? `<div style="margin-top:14px;font-size:12px;color:#4b5563"><b>各场景回复率</b>（台账统计）：${crmState.templateStats.map((t) => `${esc({intro:"首封",followup:"跟进",sample:"样品报价"}[t.stage] || t.stage)} 发 ${t.sent} 封 · 回复 ${t.replied_leads} 家 · ${t.replyRate}%`).join("；")}</div>` : ""}
         </div>
       `;
@@ -1043,6 +1056,58 @@
       document.getElementById("tpl-stage").addEventListener("change", fillTpl);
       document.getElementById("tpl-lang").addEventListener("change", fillTpl);
       fillTpl();
+      // 占位符点选插入（插入到上次聚焦的主题/正文框光标处）
+      let tplFocusEl = document.getElementById("tpl-body");
+      ["tpl-subject", "tpl-body"].forEach((id) => {
+        document.getElementById(id).addEventListener("focus", (e) => { tplFocusEl = e.target; });
+      });
+      container.querySelectorAll("[data-tpl-ph]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const el = tplFocusEl || document.getElementById("tpl-body");
+          const ph = btn.dataset.tplPh;
+          const start = el.selectionStart == null ? el.value.length : el.selectionStart;
+          const end = el.selectionEnd == null ? el.value.length : el.selectionEnd;
+          el.value = el.value.slice(0, start) + ph + el.value.slice(end);
+          el.focus();
+          el.setSelectionRange(start + ph.length, start + ph.length);
+        });
+      });
+      // 真实客户预览：用当前编辑中的模板（未保存也可）对选中的线索生成一封看效果，不发送、不记台账
+      (async () => {
+        try {
+          const res = await apiJson("/api/admin/leads?limit=50");
+          const sel = document.getElementById("tpl-preview-lead");
+          (res.items || []).forEach((it) => {
+            const opt = document.createElement("option");
+            opt.value = it.id;
+            opt.textContent = `${it.company || ""}（${it.country || ""}）`;
+            sel.appendChild(opt);
+          });
+        } catch {}
+      })();
+      document.getElementById("tpl-preview-btn").addEventListener("click", async () => {
+        const leadId = Number(document.getElementById("tpl-preview-lead").value);
+        if (!leadId) { toast("先选一家客户再预览", true); return; }
+        try {
+          const res = await apiJson("/api/admin/leads-outreach", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "draft", leadId,
+              language: document.getElementById("tpl-lang").value,
+              stage: document.getElementById("tpl-stage").value,
+              templateOverride: {
+                subject: document.getElementById("tpl-subject").value.trim(),
+                body: document.getElementById("tpl-body").value.trim()
+              }
+            })
+          });
+          const box = document.getElementById("tpl-preview");
+          box.style.display = "block";
+          document.getElementById("tpl-preview-meta").textContent = "预览（未保存模板也可预览，不会发送）：";
+          document.getElementById("tpl-preview-subject").textContent = res.draft.subject || "";
+          document.getElementById("tpl-preview-body").textContent = res.draft.body || "";
+        } catch (e) { toast("预览失败：" + e.message, true); }
+      });
       document.getElementById("tpl-save-btn").addEventListener("click", async () => {
         const subject = document.getElementById("tpl-subject").value.trim();
         const tplBody = document.getElementById("tpl-body").value.trim();
