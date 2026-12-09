@@ -120,6 +120,7 @@
     museSenderUserId: "",
     museSenders: null,
     museSendersLoading: false,
+    flowOpen: {}, // STEP 流程卡片展开状态（默认全收起，只显示大字标题）
     activeLead: null,
     draftLang: "en",
     draftStage: "intro",
@@ -253,10 +254,14 @@
       #crm .crm-flow-wrap { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:12px; align-items:stretch; margin:16px 0; position:relative; }
       @media (max-width:1180px) { #crm .crm-flow-wrap { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
       @media (max-width:640px) { #crm .crm-flow-wrap { grid-template-columns:1fr; } }
-      #crm .crm-flow-node { position:relative; background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:14px 13px; display:flex; flex-direction:column; gap:6px; }
+      #crm .crm-flow-node { position:relative; background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:14px 13px; display:flex; flex-direction:column; gap:6px; cursor:pointer; }
       #crm .crm-flow-node.highlight { background:#fff7ed; border-color:#fdba74; }
       #crm .crm-flow-step { font-size:11px; font-weight:700; letter-spacing:.04em; color:#bd4402; display:flex; align-items:center; justify-content:space-between; }
-      #crm .crm-flow-title { font-size:14px; font-weight:700; color:#0f172a; }
+      #crm .crm-flow-title { font-size:16px; font-weight:700; color:#0f172a; line-height:1.35; }
+      #crm .crm-flow-hint { font-size:11px; font-weight:600; color:#bd4402; }
+      #crm .crm-flow-node .crm-flow-desc, #crm .crm-flow-node .crm-flow-badges { display:none; }
+      #crm .crm-flow-node.open .crm-flow-desc { display:block; }
+      #crm .crm-flow-node.open .crm-flow-badges { display:flex; }
       #crm .crm-flow-desc { font-size:12px; color:#475569; line-height:1.55; }
       #crm .crm-flow-badges { display:flex; flex-wrap:wrap; gap:4px; margin-top:auto; padding-top:6px; }
       #crm .crm-flow-badge { font-size:11px; padding:2px 7px; border-radius:6px; background:#fff; border:1px solid #e2e8f0; color:#334155; font-weight:600; }
@@ -1032,17 +1037,19 @@
         </div>
 
         <div class="crm-flow-wrap">
-          <div class="crm-flow-node highlight">
+          <div class="crm-flow-node highlight ${crmState.flowOpen[1] ? "open" : ""}" data-flow-step="1" title="点击展开/收起说明">
             <div class="crm-flow-step"><span>STEP 01</span><span>任务启动</span></div>
             <div class="crm-flow-title">锁定目标与双门槛</div>
+            <div class="crm-flow-hint">${crmState.flowOpen[1] ? "点击收起 ▾" : "点击查看 ▸"}</div>
             <div class="crm-flow-desc">市场：<b>${esc(target)}</b> · 行业：<b>${esc(industry)}</b><br/>产品词：<b>${esc(productKeywords)}</b><br/>客户类型：<b>${esc(customerTypes.join(" / "))}</b><br/>归属：<b>${esc(userName)}</b><br/>必须净新增 <b>${count} 家</b>且单条价值 <b>≥ ${minScore} 分</b></div>
             <div class="crm-flow-badges"><span class="crm-flow-badge">达标才收工</span></div>
             <div class="crm-flow-arrow">→</div>
           </div>
 
-          <div class="crm-flow-node">
+          <div class="crm-flow-node ${crmState.flowOpen[2] ? "open" : ""}" data-flow-step="2" title="点击展开/收起说明">
             <div class="crm-flow-step"><span>STEP 02</span><span>多源融合</span></div>
             <div class="crm-flow-title">4 大途径并行掘金 + 海关必查</div>
+            <div class="crm-flow-hint">${crmState.flowOpen[2] ? "点击收起 ▾" : "点击查看 ▸"}</div>
             <div class="crm-flow-desc">自动按权重配比轮询挖掘，任一途径不足自动补位，排除同行工厂与黄页。每家候选客户必须查海关/进口记录和客户规模（大/中/小），查不到记 0 并注明已查无记录还是该国不公开，不许跳过、不许编造。</div>
             <div class="crm-flow-badges">
               <span class="crm-flow-badge">Google</span>
@@ -1055,25 +1062,28 @@
             <div class="crm-flow-arrow">→</div>
           </div>
 
-          <div class="crm-flow-node">
+          <div class="crm-flow-node ${crmState.flowOpen[3] ? "open" : ""}" data-flow-step="3" title="点击展开/收起说明">
             <div class="crm-flow-step"><span>STEP 03</span><span>深度提纯</span></div>
             <div class="crm-flow-title">官网补决策人</div>
+            <div class="crm-flow-hint">${crmState.flowOpen[3] ? "点击收起 ▾" : "点击查看 ▸"}</div>
             <div class="crm-flow-desc">自动拦截仅含 info@/sales@ 的高潜力公司，通过官网 Impressum/Team/Contact 页与展会、协会名录补全采购/老板姓名、职级与直达邮箱（暂不走 LinkedIn）。</div>
             <div class="crm-flow-badges"><span class="crm-flow-badge">泛邮箱升直达</span><span class="crm-flow-badge">补职级+电话</span></div>
             <div class="crm-flow-arrow">→</div>
           </div>
 
-          <div class="crm-flow-node">
+          <div class="crm-flow-node ${crmState.flowOpen[4] ? "open" : ""}" data-flow-step="4" title="点击展开/收起说明">
             <div class="crm-flow-step"><span>STEP 04</span><span>质检防撞</span></div>
             <div class="crm-flow-title">实时打分 & 全局去重</div>
+            <div class="crm-flow-hint">${crmState.flowOpen[4] ? "点击收起 ▾" : "点击查看 ▸"}</div>
             <div class="crm-flow-desc">云端接口实时按 80 分静态模型打分，低于 <b>${minScore} 分</b>自动剔除；全库按邮箱+主域名防撞单，未满 <b>${count} 家</b>自动补抓。</div>
             <div class="crm-flow-badges"><span class="crm-flow-badge">低于 ${minScore} 分淘汰</span><span class="crm-flow-badge">全库防撞单</span></div>
             <div class="crm-flow-arrow">→</div>
           </div>
 
-          <div class="crm-flow-node highlight">
+          <div class="crm-flow-node highlight ${crmState.flowOpen[5] ? "open" : ""}" data-flow-step="5" title="点击展开/收起说明">
             <div class="crm-flow-step"><span>STEP 05</span><span>自动入库</span></div>
             <div class="crm-flow-title">直推至「获客线索」</div>
+            <div class="crm-flow-hint">${crmState.flowOpen[5] ? "点击收起 ▾" : "点击查看 ▸"}</div>
             <div class="crm-flow-desc">自动写入抓取库（达标自动升关键线索库），打上来源途径与品类标签、匹配 8 语种开发信，并生成本次入库战报。</div>
             <div class="crm-flow-badges"><span class="crm-flow-badge">零手动导入</span><span class="crm-flow-badge">自动配语种</span></div>
           </div>
@@ -1170,6 +1180,15 @@
       btn.addEventListener("click", () => {
         crmState.museCustomerTypes = [...CUSTOMER_TYPE_OPTIONS];
         renderCrm();
+      });
+    });
+    container.querySelectorAll("[data-flow-step]").forEach((card) => {
+      card.addEventListener("click", () => {
+        const step = card.dataset.flowStep;
+        crmState.flowOpen[step] = !crmState.flowOpen[step];
+        card.classList.toggle("open", Boolean(crmState.flowOpen[step]));
+        const hint = card.querySelector(".crm-flow-hint");
+        if (hint) hint.textContent = crmState.flowOpen[step] ? "点击收起 ▾" : "点击查看 ▸";
       });
     });
     container.querySelectorAll("[data-sender-user]").forEach((btn) => {
