@@ -435,6 +435,7 @@
         </div>
         <div class="head-acts" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button type="button" class="crm-btn primary" id="crm-add-btn">+ 新增线索</button>
+          <button type="button" class="crm-btn" id="crm-batch-send-btn">批量发送首封（≥60分）</button>
           <details class="crm-more"><summary>更多</summary><div class="crm-more-menu">
             <button type="button" class="crm-btn" id="crm-sync-inq">同步官网询盘</button>
             <button type="button" class="crm-btn" id="crm-import-btn">导入 CSV / JSON</button>
@@ -492,6 +493,7 @@
       window.location.reload();
     });
     document.getElementById("crm-add-btn").addEventListener("click", () => openLeadModal(null));
+    document.getElementById("crm-batch-send-btn").addEventListener("click", openBatchSendModal);
     document.getElementById("crm-import-btn").addEventListener("click", openImportModal);
     document.getElementById("crm-export-btn").addEventListener("click", () => {
       const lib = crmState.tab === "key" ? "key" : crmState.tab === "scraped" ? "scraped" : "";
@@ -1759,6 +1761,137 @@
     };
   }
 
+
+  // 自定义确认弹窗（替代原生 confirm，避免被浏览器/自动化静默取消）
+  function crmConfirm(message) {
+    return new Promise((resolve) => {
+      const bg = document.createElement("div");
+      bg.className = "crm-modal-bg";
+      bg.style.zIndex = "10000";
+      bg.innerHTML = `
+        <div class="crm-modal" style="max-width:440px">
+          <h3 style="margin:0 0 10px">请确认</h3>
+          <p style="font-size:13px;color:#374151;line-height:1.7;margin:0">${esc(message)}</p>
+          <div style="margin-top:16px;display:flex;justify-content:flex-end;gap:8px">
+            <button type="button" class="crm-btn" data-confirm-no>取消</button>
+            <button type="button" class="crm-btn primary" data-confirm-yes>确认</button>
+          </div>
+        </div>`;
+      document.getElementById("crm").appendChild(bg);
+      const done = (v) => { bg.remove(); resolve(v); };
+      bg.querySelector("[data-confirm-no]").onclick = () => done(false);
+      bg.querySelector("[data-confirm-yes]").onclick = () => done(true);
+      bg.addEventListener("click", (e) => { if (e.target === bg) done(false); });
+    });
+  }
+
+  const BATCH_SEND_MIN_SCORE = 60;
+  const BATCH_SEND_FROM = "info@wildgeeseworkwear.com";
+  const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // 批量发送首封：只发 status=new、email_count=0、有邮箱、价值分(quality_score)≥60 的线索
+  async function openBatchSendModal() {
+    if (crmState.batchSending) { toast("批量发送正在进行中", true); return; }
+    const modalRoot = document.getElementById("crm-modal-root");
+    modalRoot.innerHTML = `<div class="crm-modal-bg"><div class="crm-modal" style="max-width:560px"><p>正在统计待发首封…</p></div></div>`;
+    let pending = [];
+    try {
+      const data = await apiJson("/api/admin/leads?limit=1000");
+      pending = (data.items || []).filter((it) => it.status === "new" && Number(it.email_count || 0) === 0);
+    } catch (e) {
+      modalRoot.innerHTML = "";
+      toast("统计待发失败：" + e.message, true);
+      return;
+    }
+    const eligible = pending.filter((it) => (it.email || "").trim() && Number(it.quality_score || 0) >= BATCH_SEND_MIN_SCORE);
+    const skipLow = pending.filter((it) => (it.email || "").trim() && Number(it.quality_score || 0) < BATCH_SEND_MIN_SCORE).length;
+    const skipNoEmail = pending.filter((it) => !(it.email || "").trim()).length;
+    const skipped = pending.length - eligible.length;
+
+    modalRoot.innerHTML = `
+      <div class="crm-modal-bg">
+        <div class="crm-modal" style="max-width:560px">
+          <h3 style="margin:0 0 10px">批量发送首封开发信</h3>
+          <p style="font-size:13px;color:#374151;line-height:1.8;margin:0">
+            将发送 <b>${eligible.length} 家</b>（待发首封且价值分 ≥${BATCH_SEND_MIN_SCORE} 分）<br>
+            跳过 ${skipped} 家（${BATCH_SEND_MIN_SCORE} 分以下 ${skipLow} 家、无邮箱 ${skipNoEmail} 家）<br>
+            发件邮箱：${BATCH_SEND_FROM}，每封按客户信息个性化生成，间隔约 2.5 秒逐封发送
+          </p>
+          <div id="batch-progress" style="font-size:13px;color:#1d4ed8;margin-top:12px;min-height:20px"></div>
+          <div id="batch-result" style="font-size:12px;color:#374151;line-height:1.7;margin-top:6px;max-height:220px;overflow:auto"></div>
+          <div style="margin-top:16px;display:flex;justify-content:flex-end;gap:8px">
+            <button type="button" class="crm-btn" id="batch-cancel">取消</button>
+            <button type="button" class="crm-btn primary" id="batch-start" ${eligible.length ? "" : "disabled"}>开始发送（${eligible.length} 家）</button>
+          </div>
+        </div>
+      </div>`;
+
+    const close = () => { modalRoot.innerHTML = ""; };
+    document.getElementById("batch-cancel").onclick = () => { if (!crmState.batchSending) close(); };
+
+    document.getElementById("batch-start").onclick = async () => {
+      const startBtn = document.getElementById("batch-start");
+      const cancelBtn = document.getElementById("batch-cancel");
+      const progressEl = document.getElementById("batch-progress");
+      const resultEl = document.getElementById("batch-result");
+      crmState.batchSending = true;
+      startBtn.disabled = true; cancelBtn.disabled = true;
+      const headerBtn = document.getElementById("crm-batch-send-btn");
+      if (headerBtn) headerBtn.disabled = true;
+
+      let okCount = 0;
+      const failures = [];
+      let consecutiveFails = 0;
+      let processed = 0;
+      let stopped = false;
+
+      for (const lead of eligible) {
+        processed += 1;
+        progressEl.textContent = `正在发送 ${processed}/${eligible.length}：${lead.company}（成功 ${okCount} · 失败 ${failures.length}）`;
+        try {
+          const lang = lead.language || "de";
+          const draftRes = await apiJson("/api/admin/leads-outreach", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "draft", leadId: lead.id, language: lang, stage: "intro" })
+          });
+          await apiJson("/api/admin/leads-outreach", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "send", leadId: lead.id,
+              language: (draftRes.draft && draftRes.draft.lang) || lang, stage: "intro",
+              fromEmail: BATCH_SEND_FROM, to: lead.email,
+              subject: draftRes.draft.subject, body: draftRes.draft.body
+            })
+          });
+          okCount += 1;
+          consecutiveFails = 0;
+        } catch (e) {
+          failures.push({ company: lead.company, error: e.message });
+          consecutiveFails += 1;
+          if (consecutiveFails >= 3) { stopped = true; break; }
+        }
+        if (processed < eligible.length) await sleepMs(2500);
+      }
+
+      const unprocessed = eligible.length - processed;
+      crmState.batchSending = false;
+      progressEl.textContent = stopped
+        ? `已自动停止：连续 3 家发送失败（已处理 ${processed}/${eligible.length}）`
+        : `发送完成：${processed}/${eligible.length}`;
+      resultEl.innerHTML =
+        `成功 <b>${okCount} 家</b> · 失败 ${failures.length} 家 · 跳过 ${skipped} 家` +
+        (unprocessed > 0 ? ` · 未处理 ${unprocessed} 家` : "") +
+        (failures.length
+          ? `<div style="margin-top:8px;color:#b91c1c">${failures.map((f) => `${esc(f.company)}：${esc(f.error)}`).join("<br>")}</div>`
+          : "");
+      toast(`批量发送完成：成功 ${okCount} 家，失败 ${failures.length} 家`, failures.length > 0);
+      cancelBtn.disabled = false;
+      cancelBtn.textContent = "关闭并刷新列表";
+      cancelBtn.onclick = () => { close(); loadLeads(); };
+      startBtn.textContent = "已结束";
+    };
+  }
+
   async function openOutreachModal(lead) {
     crmState.activeLead = lead;
     crmState.draftLang = lead.language || "en";
@@ -1920,7 +2053,7 @@
         return;
       }
       const to = document.getElementById("out-to").value.trim();
-      if (!confirm(`确认用 ${fromEmailSel} 直接发送给 ${to}？`)) return;
+      if (!(await crmConfirm(`确认用 ${fromEmailSel} 直接发送给 ${to}？`))) return;
       btn.disabled = true; btn.textContent = "发送中…";
       try {
         const res = await apiJson("/api/admin/leads-outreach", {
