@@ -77,6 +77,8 @@
 
   const LIBRARY_LABEL = { scraped: "抓取库", key: "关键线索库" };
   const KEY_PERSON_LABEL = { found: "已找到", not_found: "未找到", unchecked: "未查" };
+  const VERDICT_LABEL = { distributor: "确定渠道分销", suspected: "疑似渠道", brand: "品牌商", end_user: "终端采购", competitor: "同行制造商", unknown: "未判定" };
+  const CONFIDENCE_LABEL = { high: "高", medium: "中", low: "低" };
   const crmState = {
     tab: "scraped",
     selectedIds: new Set(),
@@ -89,6 +91,8 @@
     directEmailOnly: false,
     hasContactOnly: false,
     privateLabelOnly: false,
+    channelVerdictFilter: "",
+    excludeCompetitor: false,
     dueOnly: false,
     sortBy: "quality",
     q: "",
@@ -272,6 +276,8 @@
     if (crmState.directEmailOnly) params.set("directEmail", "1");
     if (crmState.hasContactOnly) params.set("hasContact", "1");
     if (crmState.privateLabelOnly) params.set("privateLabel", "1");
+    if (crmState.channelVerdictFilter) params.set("channelVerdict", crmState.channelVerdictFilter);
+    if (crmState.excludeCompetitor) params.set("excludeCompetitor", "1");
     if (crmState.dueOnly) params.set("dueOnly", "1");
     if (crmState.sortBy) params.set("sort", crmState.sortBy);
     if (crmState.q) params.set("q", crmState.q);
@@ -310,6 +316,8 @@
     crmState.directEmailOnly = false;
     crmState.hasContactOnly = false;
     crmState.privateLabelOnly = false;
+    crmState.channelVerdictFilter = "";
+    crmState.excludeCompetitor = false;
     crmState.channelFilter = "";
     crmState.sizeFilter = "";
   }
@@ -470,6 +478,7 @@
               </div>
               ${item.website ? `<a href="${esc(item.website)}" target="_blank" rel="noopener" style="font-size:12px;color:#2563eb;text-decoration:none">${esc(item.website.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</a>` : ""}
               ${item.business_type ? `<div style="font-size:12px;color:#6b7280;margin-top:2px">${esc(item.business_type)}</div>` : ""}
+              <div style="margin-top:3px"><span class="crm-pill ${item.channel_verdict === "competitor" ? "danger" : (item.channel_verdict === "distributor" || item.channel_verdict === "brand") ? "done" : "warn"}" title="判定依据：${esc(item.channel_basis || "暂无，点详情/编辑补判定")}">渠道判定：${esc(VERDICT_LABEL[item.channel_verdict] || "未判定")}${item.channel_confidence ? " · 把握" + esc(CONFIDENCE_LABEL[item.channel_confidence] || "") : ""}</span></div>
               <div style="font-size:11px;color:#4b5563;margin-top:2px" title="${esc([item.size_basis, item.customs_source].filter(Boolean).join("；"))}">${esc(sizeCustomsLine(item))}</div>
               <div style="margin-top:3px"><span class="crm-pill ${compCls}" title="缺：${esc((comp.missing || []).join("、") || "无")}">信息完整度 ${comp.percent}%${comp.missing && comp.missing.length ? " · 缺 " + esc(comp.missing.slice(0, 4).join("、")) + (comp.missing.length > 4 ? " 等" : "") : " · 已齐全"}</span></div>
               ${tagsHtml}
@@ -514,14 +523,14 @@
       : `<tr><td colspan="7" style="text-align:center;padding:36px;color:#9ca3af">${isKey ? "关键线索库暂无符合条件的客户，可在抓取库点「升为关键线索」，或等客户回复后自动升级" : "当前条件下抓取库暂无线索"}，可清空筛选，或切到「自动化搜客」让 Muse 批量挖掘</td></tr>`;
 
     const isMine = crmState.ownerFilter === crmState.currentUser.name;
-    const hasActiveChip = isMine || crmState.qualityFilter || crmState.directEmailOnly || crmState.hasContactOnly || crmState.privateLabelOnly || crmState.dueOnly;
+    const hasActiveChip = isMine || crmState.qualityFilter || crmState.directEmailOnly || crmState.hasContactOnly || crmState.privateLabelOnly || crmState.excludeCompetitor || crmState.channelVerdictFilter || crmState.dueOnly;
 
     container.innerHTML = `
       <div style="background:${isKey ? "#fff7ed" : "#f8fafc"};border:1px solid ${isKey ? "#fdba74" : "#e2e8f0"};border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12px;color:#374151;line-height:1.7">
         ${isKey
           ? "<b>关键线索库</b>：重点客户，信息要补全——法人/董事总经理、关键负责人（采购/决策）姓名职位与直联、上游供应商、下游客户/渠道、海关记录明细。列表「信息完整度」会标出还缺什么；点公司名或「详情」打开分栏详情（公司概况/关键负责人/海关记录/上下游/联系与跟进/评分拆解），点「编辑」补录。"
           : "<b>抓取库</b>：自动化搜客抓取进来的总库，先在这里筛选。点「升为关键线索」进入关键线索库重点补全信息。"}
-        <br>自动升级规则（不黑箱）：客户<b>已回复 / 高意向 / 已成交</b>自动进关键线索库；静态价值分 <b>≥75 分</b>（静态满分 80）自动流入关键线索库；其余先进抓取库。手动升/移回随时可改（≥75 分移回后刷新列表会按规则再次自动升入）。
+        <br>自动升级规则（不黑箱）：客户<b>已回复 / 高意向 / 已成交</b>自动进关键线索库；静态价值分 <b>≥75 分</b>（静态满分 80）自动流入关键线索库；其余先进抓取库。手动升/移回随时可改（≥75 分移回后刷新列表会按规则再次自动升入）。<b>同行制造商</b>（有工厂做代工贴牌，含国内代工同行）评分封顶 44 分，搜客不入库、不自动升关键库；判定依据点详情看。
       </div>
       <div class="crm-qbar">
         <span style="font-size:12px;color:#6b7280;font-weight:600">批量：已选 <b id="crm-selected-count">${crmState.selectedIds.size}</b> 家</span>
@@ -534,7 +543,8 @@
         <button type="button" class="crm-qchip ${crmState.qualityFilter === "SA" ? "on" : ""}" id="q-grade-sa">★ S/A 级重点（${crmState.stats.qualitySACount || 0}）</button>
         <button type="button" class="crm-qchip ${crmState.directEmailOnly ? "on" : ""}" id="q-direct">仅直达/采购邮箱</button>
         <button type="button" class="crm-qchip ${crmState.hasContactOnly ? "on" : ""}" id="q-contact">仅含决策人</button>
-        <button type="button" class="crm-qchip ${crmState.privateLabelOnly ? "on" : ""}" id="q-pl">自有品牌/贴牌</button>
+        <button type="button" class="crm-qchip ${crmState.privateLabelOnly ? "on" : ""}" id="q-pl" title="自有品牌=客户有自己的牌子找人代工；贴牌=客户拿产品贴自己的牌子卖。按渠道判定口径筛选，已排除同行制造商">自有品牌/贴牌（不含同行）</button>
+        <button type="button" class="crm-qchip ${crmState.excludeCompetitor ? "on" : ""}" id="q-exclude-competitor" title="隐藏渠道判定为同行制造商的线索（有工厂做代工贴牌，含国内代工同行）">排除同行${crmState.stats.competitorCount ? `（${crmState.stats.competitorCount}）` : ""}</button>
         <button type="button" class="crm-qchip ${crmState.dueOnly ? "on" : ""}" id="q-due">今日待跟进（${crmState.stats.dueFollowCount || 0}）</button>
         ${hasActiveChip ? `<button type="button" class="crm-btn" id="q-reset" style="padding:4px 9px;font-size:11px">清空筛选</button>` : ""}
       </div>
@@ -565,6 +575,10 @@
         <select id="crm-size-sel">
           <option value="">全部规模</option>
           ${Object.entries(SIZE_LABEL).map(([k, v]) => `<option value="${k}" ${crmState.sizeFilter === k ? "selected" : ""}>${v}</option>`).join("")}
+        </select>
+        <select id="crm-verdict-sel" title="渠道判定：确定渠道分销=官网明说批发/经销、多品牌、有分销网络、无工厂；疑似渠道=证据不全；同行制造商=有工厂做代工贴牌，评分封顶、不进关键库">
+          <option value="">全部渠道判定</option>
+          ${Object.entries(VERDICT_LABEL).map(([k, v]) => `<option value="${k}" ${crmState.channelVerdictFilter === k ? "selected" : ""}>${v}</option>`).join("")}
         </select>
         <select id="crm-sort-sel">
           <option value="quality" ${crmState.sortBy === "quality" ? "selected" : ""}>按综合分排序</option>
@@ -600,6 +614,7 @@
       crmState.countryFilter = document.getElementById("crm-country-sel").value;
       crmState.channelFilter = document.getElementById("crm-channel-sel").value;
       crmState.sizeFilter = document.getElementById("crm-size-sel").value;
+      crmState.channelVerdictFilter = document.getElementById("crm-verdict-sel").value;
       crmState.sortBy = document.getElementById("crm-sort-sel").value;
       loadLeads();
     };
@@ -623,6 +638,10 @@
       crmState.privateLabelOnly = !crmState.privateLabelOnly;
       loadLeads();
     });
+    document.getElementById("q-exclude-competitor").addEventListener("click", () => {
+      crmState.excludeCompetitor = !crmState.excludeCompetitor;
+      loadLeads();
+    });
     document.getElementById("q-due").addEventListener("click", () => {
       crmState.dueOnly = !crmState.dueOnly;
       if (crmState.dueOnly) crmState.sortBy = "urgent";
@@ -642,6 +661,7 @@
     document.getElementById("crm-country-sel").addEventListener("change", doFilter);
     document.getElementById("crm-channel-sel").addEventListener("change", doFilter);
     document.getElementById("crm-size-sel").addEventListener("change", doFilter);
+    document.getElementById("crm-verdict-sel").addEventListener("change", doFilter);
     document.getElementById("crm-sort-sel").addEventListener("change", doFilter);
     document.getElementById("crm-q").addEventListener("keydown", (e) => { if (e.key === "Enter") doFilter(); });
 
@@ -837,6 +857,8 @@
           ${section("① 公司概况", [
             row("国家 / 语言", [lead.country, LANG_LABEL[lead.language] || lead.language].filter(has).map(esc).join(" · "), "未查"),
             row("客户类型", esc(lead.business_type), "未查"),
+            row("渠道判定", esc((VERDICT_LABEL[lead.channel_verdict] || "未判定") + (lead.channel_confidence ? "（把握程度：" + (CONFIDENCE_LABEL[lead.channel_confidence] || lead.channel_confidence) + "）" : "") + (lead.channel_verdict === "competitor" ? "——同行不进关键线索库" : ""))),
+            row("判定依据", esc(lead.channel_basis), "未查（官网批发/经销表述、多品牌、分销网络、无工厂等证据）"),
             row("产品品类", esc(String(lead.product_tags || "").split(",").map((t) => t.trim()).filter(Boolean).join("、")), "暂无"),
             row("客户规模", esc([SIZE_LABEL[lead.company_size] || "", lead.employee_range ? "员工 " + lead.employee_range : ""].filter(has).join(" · ")), "规模未知"),
             row("规模判断依据", esc(lead.size_basis), "未查"),
@@ -1489,6 +1511,11 @@
             <div><label style="font-size:12px;color:#6b7280">海关数据来源</label><input class="crm-in" id="f-customs-source" value="${esc(d.customs_source || "")}" placeholder="如 ImportYeti / 英国官方进口商名单" /></div>
             <div><label style="font-size:12px;color:#6b7280">所属库</label>
               <select class="crm-in" id="f-library">${Object.entries(LIBRARY_LABEL).map(([k, v]) => `<option value="${k}" ${(d.lead_library || (crmState.tab === "key" ? "key" : "scraped")) === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+            <div><label style="font-size:12px;color:#6b7280">渠道判定（同行制造商评分封顶、不进关键库）</label>
+              <select class="crm-in" id="f-verdict">${Object.entries(VERDICT_LABEL).map(([k, v]) => `<option value="${k}" ${(d.channel_verdict || "unknown") === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+            <div><label style="font-size:12px;color:#6b7280">判定把握程度</label>
+              <select class="crm-in" id="f-verdict-confidence"><option value="" ${!d.channel_confidence ? "selected" : ""}>未填</option>${Object.entries(CONFIDENCE_LABEL).map(([k, v]) => `<option value="${k}" ${d.channel_confidence === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+            <div><label style="font-size:12px;color:#6b7280">渠道判定依据</label><input class="crm-in" id="f-verdict-basis" value="${esc(d.channel_basis || "")}" placeholder="官网批发/经销表述、多品牌、分销网络、无工厂等证据" /></div>
           </div>
           <div style="margin-top:14px;background:#fff7ed;border:1px solid #fdba74;border-radius:10px;padding:12px">
             <div style="font-size:13px;font-weight:700;color:#7c2d12;margin-bottom:8px">关键线索信息（越具体越好：法人、关键负责人、上下游、海关明细）</div>
@@ -1554,6 +1581,9 @@
         customs_last_import_at: document.getElementById("f-customs-last").value.trim(),
         customs_source: document.getElementById("f-customs-source").value.trim(),
         lead_library: document.getElementById("f-library").value,
+        channel_verdict: document.getElementById("f-verdict").value,
+        channel_confidence: document.getElementById("f-verdict-confidence").value,
+        channel_basis: document.getElementById("f-verdict-basis").value.trim(),
         legal_representative: document.getElementById("f-legal-rep").value.trim(),
         key_person_name: document.getElementById("f-key-name").value.trim(),
         key_person_title: document.getElementById("f-key-title").value.trim(),

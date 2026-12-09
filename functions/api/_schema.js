@@ -38,7 +38,12 @@ export const LEAD_EXTRA = [
   ["crm_leads", "key_person_phone", "TEXT DEFAULT ''"],
   ["crm_leads", "key_person_source", "TEXT DEFAULT ''"],
   ["crm_leads", "key_person_status", "TEXT DEFAULT 'unchecked'"],
-  ["crm_leads", "key_person_note", "TEXT DEFAULT ''"]
+  ["crm_leads", "key_person_note", "TEXT DEFAULT ''"],
+  // 0016: 渠道判定（确定渠道分销/疑似渠道/品牌商/终端采购/同行制造商/未判定 + 依据 + 把握程度）
+  // 同行制造商评分封顶、不入库（搜客批次）、不自动升关键线索库
+  ["crm_leads", "channel_verdict", "TEXT DEFAULT 'unknown'"],
+  ["crm_leads", "channel_basis", "TEXT DEFAULT ''"],
+  ["crm_leads", "channel_confidence", "TEXT DEFAULT ''"]
 ];
 // 0014: 博客中文标题（后台列表显示用；没有中文版文章时手动填，不影响前台）
 export const POST_EXTRA = [

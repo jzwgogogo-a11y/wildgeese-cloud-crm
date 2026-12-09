@@ -73,6 +73,24 @@ export function normalizeLeadLibrary(val, status) {
   if (["scraped", "scrape", "抓取", "抓取库"].includes(s)) return "scraped";
   return KEY_STATUSES.has(String(status || "")) ? "key" : "scraped";
 }
+// 渠道判定：distributor=确定渠道分销 / suspected=疑似渠道 / brand=品牌商 /
+export function normalizeChannelVerdict(val) {
+  const s = String(val || "").trim().toLowerCase();
+  if (["distributor", "confirmed_distributor", "channel", "确定渠道分销", "渠道分销", "分销商", "经销商"].includes(s)) return "distributor";
+  if (["suspected", "suspected_channel", "疑似渠道", "疑似"].includes(s)) return "suspected";
+  if (["brand", "brand_owner", "品牌商", "自有品牌"].includes(s)) return "brand";
+  if (["end_user", "enduser", "terminal", "终端采购", "终端"].includes(s)) return "end_user";
+  if (["competitor", "manufacturer", "oem_factory", "同行制造商", "同行", "代工厂", "制造商"].includes(s)) return "competitor";
+  return "unknown";
+}
+export function normalizeChannelConfidence(val) {
+  const s = String(val || "").trim().toLowerCase();
+  if (["high", "高"].includes(s)) return "high";
+  if (["medium", "mid", "中"].includes(s)) return "medium";
+  if (["low", "低"].includes(s)) return "low";
+  return "";
+}
+export const CHANNEL_VERDICT_LABEL = { distributor: "确定渠道分销", suspected: "疑似渠道", brand: "品牌商", end_user: "终端采购", competitor: "同行制造商", unknown: "未判定" };
 export function normalizeKeyPersonStatus(val, name) {
   const s = String(val || "").trim().toLowerCase();
   if (["found", "已找到", "找到"].includes(s)) return "found";
@@ -95,6 +113,7 @@ export function leadCompleteness(row) {
     ["电话/WhatsApp", has(row.phone) || has(row.whatsapp) || has(row.key_person_phone)],
     ["官网", has(row.website)],
     ["国家/业务类型", has(row.country) && has(row.business_type)],
+    ["渠道判定", normalizeChannelVerdict(row.channel_verdict) !== "unknown"],
     ["客户规模", normalizeCompanySize(row.company_size) !== "unknown"],
     ["海关核查", customsChecked],
     ["海关明细", customsDetail],
@@ -114,12 +133,14 @@ export async function ensureLeadLibraries(env) {
   try {
     await env.DB.prepare(`UPDATE crm_leads SET lead_library='key' WHERE (lead_library IS NULL OR lead_library='') AND status IN ('replied','qualified','won')`).run();
     await env.DB.prepare(`UPDATE crm_leads SET lead_library='scraped' WHERE lead_library IS NULL OR lead_library=''`).run();
+    // 同行制造商不进关键线索库：判定明确为同行且未真实互动（已回复/高意向/成交除外）的，移回抓取库
+    await env.DB.prepare(`UPDATE crm_leads SET lead_library='scraped' WHERE lead_library='key' AND channel_verdict='competitor' AND status NOT IN ('replied','qualified','won')`).run();
     // 静态分 75 分以上自动流入关键线索库（含存量）：逐家按静态价值分评估后升级
     const { results } = await env.DB.prepare(
-      `SELECT id, company, contact, contact_title, email, phone, whatsapp, website, country, business_type, product_tags, source, muse_channel, status, quality_grade, company_size, employee_range, customs_import_count_12m, customs_status, lead_library, upstream_partners, downstream_customers, legal_representative, key_person_name, key_person_title, key_person_email, key_person_phone, key_person_source, key_person_status, email_count, notes FROM crm_leads WHERE lead_library='scraped'`
+      `SELECT id, company, contact, contact_title, email, phone, whatsapp, website, country, business_type, product_tags, source, muse_channel, status, quality_grade, company_size, employee_range, customs_import_count_12m, customs_status, lead_library, upstream_partners, downstream_customers, legal_representative, key_person_name, key_person_title, key_person_email, key_person_phone, key_person_source, key_person_status, channel_verdict, channel_basis, channel_confidence, email_count, notes FROM crm_leads WHERE lead_library='scraped'`
     ).all();
     for (const row of results || []) {
-      if (evaluateLeadQuality(row).static_score >= KEY_STATIC_SCORE_THRESHOLD) {
+      if (normalizeChannelVerdict(row.channel_verdict) !== "competitor" && evaluateLeadQuality(row).static_score >= KEY_STATIC_SCORE_THRESHOLD) {
         await env.DB.prepare(`UPDATE crm_leads SET lead_library='key' WHERE id=?`).bind(row.id).run();
       }
     }
@@ -152,8 +173,11 @@ function inferTags(row) {
  *      + 法人已核实 1.75（未查给 1.25 待核基线）+ 核查来源 1.25（未查 0.5 基线）
  *   3. 产品匹配（22）：命中品类数（1 类 14 / 2 类 15.5 / 3 类 16.5 / 4 类+ 17.5）
  *      + 标准匹配（EN ISO 20471 等）0.5 + OEM/自有品牌贴牌 4
- *   4. 渠道与品牌实力（5）：身份（进口商/分销商 4 / 批发 3.75 / 品牌商 3.5 / 零售 3 / 终端 2，未知 2.5 基线）
- *      + 自有品牌 0.5 + 分支/仓库 0.25 + 认证 0.25
+ *   4. 渠道与品牌实力（5）：渠道判定（确定渠道分销 4.25 / 品牌商 4 / 疑似渠道 2.5 中性基线 /
+ *      终端采购 2 / 同行制造商 0；未判定按业务类型文本推断身份分、2.5 基线）
+ *      + 自有品牌 0.5 + 分支/仓库 0.25 + 认证 0.25。
+ *      同行制造商额外封顶：静态分最高 44 分（低于 65 入库门槛与 75 关键库门槛），
+ *      搜客入库时直接剔除、不自动升关键线索库——我们自己做代工贴牌，不搜同行。
  *   5. 规模与海关（5）：员工数连续分档（2.5 封顶，未知 2.25 待核基线）
  *      + 海关进口频次连续分档（2.5 封顶，该国不公开 2.25 / 未查 2 / 已查无 1.6）
  *   6. 市场与信息完整（3）：市场等级 2 / 1.25 + 官网 0.5 + 上下游各 0.25
@@ -248,6 +272,15 @@ export function evaluateLeadQuality(row) {
   else if (/(retailer|retail|零售|连锁)/i.test(identityText)) { identityPts = 3; identityLabel = "零售渠道"; }
   else if (/(end[-\s]?user|终端|工厂自用|市政|承包商|contractor)/i.test(identityText)) { identityPts = 2; identityLabel = "终端采购"; }
   const isB2BChannel = identityPts >= 3.5;
+  // 渠道判定（显式字段优先于文本推断）：确定渠道/品牌高分、疑似中性基线、同行 0 分并封顶
+  const channelVerdict = normalizeChannelVerdict(row.channel_verdict);
+  const channelConfidence = normalizeChannelConfidence(row.channel_confidence);
+  const isCompetitor = channelVerdict === "competitor";
+  if (channelVerdict === "distributor") { identityPts = 4.25; identityLabel = "确定渠道分销"; }
+  else if (channelVerdict === "brand") { identityPts = 4; identityLabel = "品牌商"; }
+  else if (channelVerdict === "suspected") { identityPts = 2.5; identityLabel = "疑似渠道（证据不全，中性基线）"; }
+  else if (channelVerdict === "end_user") { identityPts = 2; identityLabel = "终端采购"; }
+  else if (isCompetitor) { identityPts = 0; identityLabel = "同行制造商（排除）"; }
 
   const hasWebsite = Boolean(String(row.website || "").trim());
   const channel = normalizeChannel(row.muse_channel, row.source);
@@ -301,8 +334,9 @@ export function evaluateLeadQuality(row) {
   const marketPts = isHighMarket ? 2 : hasCountry ? 1.25 : 0.5;
   const infoPts = (hasWebsite ? 0.5 : 0) + (hasUpstream ? 0.25 : 0) + (hasDownstream ? 0.25 : 0);
 
-  const staticScore = roundHalf(Math.min(80,
+  let staticScore = roundHalf(Math.min(80,
     reachPts + decisionPts + productPts + channelPts + scalePts + customsPts + marketPts + infoPts));
+  if (isCompetitor) staticScore = Math.min(staticScore, 44); // 同行封顶：不入库、不进关键库
 
   // 7. 动态互动加分 (20)
   let engagePts = 0;
@@ -328,7 +362,7 @@ export function evaluateLeadQuality(row) {
     { dim: "产品匹配", pts: productPts, max: 22,
       detail: `${matchedCats.length ? `命中 ${matchedCats.length} 类：${matchedCats.join("、")}` : "未标核心品类"} (+${fmtPts(catPts)}) · 标准匹配 ${hasStandard ? "+0.5" : "+0"} · OEM/贴牌 ${isPrivateLabel ? "+4" : "+0"}` },
     { dim: "渠道与品牌实力", pts: channelPts, max: 5,
-      detail: `${identityLabel} (+${fmtPts(identityPts)}) · 自有品牌 ${isOwnBrand ? "+0.5" : "+0"} · 分支/仓库 ${hasBranch ? "+0.25" : "+0"} · 认证 ${hasCert ? "+0.25" : "+0"}` },
+      detail: `渠道判定：${CHANNEL_VERDICT_LABEL[channelVerdict]}${channelConfidence ? "（把握" + { high: "高", medium: "中", low: "低" }[channelConfidence] + "）" : ""} ${identityLabel} (+${fmtPts(identityPts)}) · 自有品牌 ${isOwnBrand ? "+0.5" : "+0"} · 分支/仓库 ${hasBranch ? "+0.25" : "+0"} · 认证 ${hasCert ? "+0.25" : "+0"}${isCompetitor ? " · 同行制造商静态分封顶 44，不入库/不进关键库" : ""}${row.channel_basis ? " · 依据：" + String(row.channel_basis).slice(0, 120) : ""}` },
     { dim: "规模与海关", pts: roundHalf(scalePts + customsPts), max: 5,
       detail: `${sizeLabel}${row.employee_range ? `（员工 ${row.employee_range}）` : ""} (+${fmtPts(scalePts)}) · ${customsLabel} (+${fmtPts(customsPts)})` },
     { dim: "市场与信息完整", pts: marketPts + infoPts, max: 3,
@@ -352,7 +386,10 @@ export function evaluateLeadQuality(row) {
     is_corp_email: isCorpEmail,
     is_direct_email: isDirectEmail || isProcurementEmail,
     has_contact: hasName,
-    is_private_label: isPrivateLabel,
+    is_private_label: !isCompetitor && (isPrivateLabel || channelVerdict === "brand"),
+    channel_verdict: channelVerdict,
+    channel_confidence: channelConfidence,
+    is_competitor: isCompetitor,
     lead_library: normalizeLeadLibrary(row.lead_library, status),
     key_person_status: keyStatus,
     completeness: leadCompleteness(row)
@@ -419,6 +456,9 @@ export async function onRequestGet(context) {
   const directEmailOnly = url.searchParams.get("directEmail") === "1";
   const hasContactOnly = url.searchParams.get("hasContact") === "1";
   const privateLabelOnly = url.searchParams.get("privateLabel") === "1";
+  const verdictParam = (url.searchParams.get("channelVerdict") || "").trim();
+  const verdictFilter = verdictParam ? normalizeChannelVerdict(verdictParam) : "";
+  const excludeCompetitor = url.searchParams.get("excludeCompetitor") === "1";
   const dueOnly = url.searchParams.get("dueOnly") === "1";
   const sort = (url.searchParams.get("sort") || "quality").trim();
   const q = (url.searchParams.get("q") || "").trim();
@@ -431,7 +471,7 @@ export async function onRequestGet(context) {
   const currentUser = (context.data && context.data.user) || CRM_USERS[0];
   const today = new Date().toISOString().slice(0, 10);
 
-  let sql = `SELECT id, company, contact, contact_title, email, phone, whatsapp, website, country, language, business_type, product_tags, source, muse_channel, owner, status, quality_grade, estimated_amount, currency, next_action, lost_reason, company_size, employee_range, size_basis, customs_import_count_12m, customs_last_import_at, customs_source, customs_status, lead_library, upstream_partners, downstream_customers, customs_origin_countries, customs_main_suppliers, customs_volume, customs_detail, legal_representative, key_person_name, key_person_title, key_person_email, key_person_phone, key_person_source, key_person_status, key_person_note, next_follow_at, last_emailed_at, email_count, notes, created_at, updated_at FROM crm_leads WHERE 1=1`;
+  let sql = `SELECT id, company, contact, contact_title, email, phone, whatsapp, website, country, language, business_type, product_tags, source, muse_channel, owner, status, quality_grade, estimated_amount, currency, next_action, lost_reason, company_size, employee_range, size_basis, customs_import_count_12m, customs_last_import_at, customs_source, customs_status, lead_library, upstream_partners, downstream_customers, customs_origin_countries, customs_main_suppliers, customs_volume, customs_detail, legal_representative, key_person_name, key_person_title, key_person_email, key_person_phone, key_person_source, key_person_status, key_person_note, channel_verdict, channel_basis, channel_confidence, next_follow_at, last_emailed_at, email_count, notes, created_at, updated_at FROM crm_leads WHERE 1=1`;
   const binds = [];
 
   if (libraryFilter) {
@@ -459,9 +499,9 @@ export async function onRequestGet(context) {
     binds.push(sizeFilter);
   }
   if (q) {
-    sql += ` AND (company LIKE ? OR contact LIKE ? OR contact_title LIKE ? OR email LIKE ? OR country LIKE ? OR business_type LIKE ? OR product_tags LIKE ? OR notes LIKE ? OR size_basis LIKE ? OR customs_source LIKE ? OR upstream_partners LIKE ? OR downstream_customers LIKE ? OR customs_detail LIKE ? OR customs_main_suppliers LIKE ? OR legal_representative LIKE ? OR key_person_name LIKE ? OR key_person_title LIKE ?)`;
+    sql += ` AND (company LIKE ? OR contact LIKE ? OR contact_title LIKE ? OR email LIKE ? OR country LIKE ? OR business_type LIKE ? OR product_tags LIKE ? OR notes LIKE ? OR size_basis LIKE ? OR customs_source LIKE ? OR upstream_partners LIKE ? OR downstream_customers LIKE ? OR customs_detail LIKE ? OR customs_main_suppliers LIKE ? OR legal_representative LIKE ? OR key_person_name LIKE ? OR key_person_title LIKE ? OR channel_basis LIKE ?)`;
     const like = `%${q}%`;
-    binds.push(...Array(17).fill(like));
+    binds.push(...Array(18).fill(like));
   }
   const countSql = sql.replace(/^SELECT .*? FROM/, "SELECT COUNT(*) AS n FROM");
   sql += ` ORDER BY id DESC LIMIT ${limit} OFFSET ${offset}`;
@@ -483,6 +523,8 @@ export async function onRequestGet(context) {
     if (directEmailOnly) items = items.filter((it) => it.is_direct_email);
     if (hasContactOnly) items = items.filter((it) => it.has_contact);
     if (privateLabelOnly) items = items.filter((it) => it.is_private_label);
+    if (verdictFilter) items = items.filter((it) => it.channel_verdict === verdictFilter);
+    if (excludeCompetitor) items = items.filter((it) => !it.is_competitor);
     if (dueOnly) {
       items = items.filter((it) => it.next_follow_at && it.next_follow_at <= today && !["won", "archived", "bounced"].includes(it.status));
     }
@@ -502,7 +544,7 @@ export async function onRequestGet(context) {
     }
 
     if (format === "csv") {
-      const headers = ["ID", "公司名称", "联系人", "职位", "邮箱", "电话", "WhatsApp", "官网", "国家", "语言", "业务类型", "品类标签", "来源", "获客途径", "负责人", "等级", "综合分", "状态", "预计金额", "币种", "下一步动作", "丢单/搁置原因", "客户规模", "员工数区间", "规模判断依据", "海关近12月进口次数", "最近进口时间", "海关数据来源", "海关核查状态", "所属库", "信息完整度", "缺失信息", "法人/董事总经理", "关键负责人", "关键负责人职位", "关键负责人邮箱", "关键负责人电话", "关键负责人来源", "关键负责人核查状态", "关键负责人备注", "上游供应商/合作方", "下游客户/渠道", "海关主要来源国", "海关主要供应商", "海关货量/金额", "海关记录明细", "已发信数", "下次跟进", "备注", "创建时间"];
+      const headers = ["ID", "公司名称", "联系人", "职位", "邮箱", "电话", "WhatsApp", "官网", "国家", "语言", "业务类型", "品类标签", "来源", "获客途径", "负责人", "等级", "综合分", "状态", "预计金额", "币种", "下一步动作", "丢单/搁置原因", "客户规模", "员工数区间", "规模判断依据", "海关近12月进口次数", "最近进口时间", "海关数据来源", "海关核查状态", "所属库", "信息完整度", "缺失信息", "法人/董事总经理", "关键负责人", "关键负责人职位", "关键负责人邮箱", "关键负责人电话", "关键负责人来源", "关键负责人核查状态", "关键负责人备注", "渠道判定", "判定依据", "把握程度", "上游供应商/合作方", "下游客户/渠道", "海关主要来源国", "海关主要供应商", "海关货量/金额", "海关记录明细", "已发信数", "下次跟进", "备注", "创建时间"];
       const lines = [headers.map(escapeCsvCell).join(",")];
       for (const r of items) {
         lines.push([
@@ -517,6 +559,7 @@ export async function onRequestGet(context) {
           r.completeness ? r.completeness.missing.join("、") : "",
           r.legal_representative || "", r.key_person_name || "", r.key_person_title || "", r.key_person_email || "", r.key_person_phone || "", r.key_person_source || "",
           { found: "已找到", not_found: "未找到", unchecked: "未查" }[r.key_person_status] || "未查", r.key_person_note || "",
+          CHANNEL_VERDICT_LABEL[r.channel_verdict] || "未判定", r.channel_basis || "", { high: "高", medium: "中", low: "低" }[r.channel_confidence] || "",
           r.upstream_partners || "", r.downstream_customers || "", r.customs_origin_countries || "", r.customs_main_suppliers || "", r.customs_volume || "", r.customs_detail || "",
           r.email_count, r.next_follow_at, r.notes, r.created_at
         ].map(escapeCsvCell).join(","));
@@ -532,7 +575,7 @@ export async function onRequestGet(context) {
     }
 
     const allRes = await env.DB.prepare(
-      `SELECT status, country, next_follow_at, email, contact, contact_title, phone, whatsapp, business_type, product_tags, source, muse_channel, email_count, notes, website, quality_grade, company_size, employee_range, customs_import_count_12m, customs_status, lead_library, upstream_partners, downstream_customers, customs_origin_countries, customs_main_suppliers, customs_volume, customs_detail, legal_representative, key_person_name, key_person_title, key_person_email, key_person_phone, key_person_source, key_person_status FROM crm_leads`
+      `SELECT status, country, next_follow_at, email, contact, contact_title, phone, whatsapp, business_type, product_tags, source, muse_channel, email_count, notes, website, quality_grade, company_size, employee_range, customs_import_count_12m, customs_status, lead_library, upstream_partners, downstream_customers, customs_origin_countries, customs_main_suppliers, customs_volume, customs_detail, legal_representative, key_person_name, key_person_title, key_person_email, key_person_phone, key_person_source, key_person_status, channel_verdict, channel_basis, channel_confidence FROM crm_leads`
     ).all();
     const allRows = (allRes.results || []).map(evaluateLeadQuality);
     const stats = {
@@ -544,7 +587,7 @@ export async function onRequestGet(context) {
       dueFollowCount: 0,
       qualitySCount: 0,
       qualityACount: 0,
-      qualitySACount: 0, scrapedCount: 0, keyCount: 0
+      qualitySACount: 0, scrapedCount: 0, keyCount: 0, competitorCount: 0
     };
     const countryMap = {};
     const channelMap = {};
@@ -555,6 +598,7 @@ export async function onRequestGet(context) {
       else if (r.status === "replied" || r.status === "qualified" || r.status === "won") stats.repliedCount += 1;
 
       if (r.lead_library === "key") stats.keyCount += 1; else stats.scrapedCount += 1;
+      if (r.is_competitor) stats.competitorCount += 1;
       if (r.quality_grade === "S") stats.qualitySCount += 1;
       if (r.quality_grade === "A") stats.qualityACount += 1;
       if (r.quality_grade === "S" || r.quality_grade === "A") stats.qualitySACount += 1;
@@ -656,6 +700,7 @@ export async function onRequestPost(context) {
   let inserted = 0;
   let skipped = 0;
   let filteredLowScore = 0;
+  let filteredCompetitor = 0;
   let scoreSum = 0;
   const createdIds = [];
   const channelCounts = {};
@@ -721,6 +766,9 @@ export async function onRequestPost(context) {
       const keyPersonSource = cleanStr(raw.key_person_source || raw.keyPersonSource, 500);
       const keyPersonStatus = normalizeKeyPersonStatus(raw.key_person_status || raw.keyPersonStatus, keyPersonName);
       const keyPersonNote = cleanStr(raw.key_person_note || raw.keyPersonNote, 500);
+      const channelVerdict = normalizeChannelVerdict(raw.channel_verdict || raw.channelVerdict);
+      const channelBasis = cleanStr(raw.channel_basis || raw.channelBasis, 1000);
+      const channelConfidence = normalizeChannelConfidence(raw.channel_confidence || raw.channelConfidence);
       const requestedLibrary = raw.lead_library || raw.leadLibrary || raw.library || body.library;
 
       // Deduplicate globally across all owners by email or normalized website host (if no email or same host with generic email)
@@ -744,11 +792,19 @@ export async function onRequestPost(context) {
         customs_origin_countries: customsOriginCountries, customs_main_suppliers: customsMainSuppliers,
         customs_volume: customsVolume, customs_detail: customsDetail,
         legal_representative: legalRepresentative, key_person_name: keyPersonName,
-        key_person_title: keyPersonTitle, key_person_phone: keyPersonPhone, key_person_status: keyPersonStatus
+        key_person_title: keyPersonTitle, key_person_email: keyPersonEmail, key_person_phone: keyPersonPhone, key_person_status: keyPersonStatus,
+        channel_verdict: channelVerdict, channel_basis: channelBasis, channel_confidence: channelConfidence
       });
+      // 同行制造商不入库（搜客批次）：我们自己做代工贴牌，不搜国内/目标市场代工同行；
+      // 手动新增的同行保留在抓取库并明确标记，方便人工核对，不自动升关键库。
+      if (channelVerdict === "competitor" && source === "muse") {
+        filteredCompetitor += 1;
+        continue;
+      }
       // 分库归属：显式指定优先；已回复/高意向/成交自动关键库；
       // 静态价值分≥75 自动流入关键线索库；其余进抓取库
-      const leadLibrary = ["key", "scraped"].includes(String(requestedLibrary || "").toLowerCase())
+      const leadLibrary = channelVerdict === "competitor" && !KEY_STATUSES.has(status) ? "scraped"
+        : ["key", "scraped"].includes(String(requestedLibrary || "").toLowerCase())
         ? String(requestedLibrary).toLowerCase()
         : (KEY_STATUSES.has(status) || evaluated.static_score >= KEY_STATIC_SCORE_THRESHOLD ? "key" : "scraped");
 
@@ -758,14 +814,14 @@ export async function onRequestPost(context) {
       }
 
       const res = await env.DB.prepare(
-        `INSERT INTO crm_leads (company, contact, contact_title, email, phone, whatsapp, website, country, language, business_type, product_tags, source, muse_channel, owner, status, next_follow_at, notes, estimated_amount, currency, next_action, lost_reason, company_size, employee_range, size_basis, customs_import_count_12m, customs_last_import_at, customs_source, customs_status, lead_library, upstream_partners, downstream_customers, customs_origin_countries, customs_main_suppliers, customs_volume, customs_detail, legal_representative, key_person_name, key_person_title, key_person_email, key_person_phone, key_person_source, key_person_status, key_person_note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO crm_leads (company, contact, contact_title, email, phone, whatsapp, website, country, language, business_type, product_tags, source, muse_channel, owner, status, next_follow_at, notes, estimated_amount, currency, next_action, lost_reason, company_size, employee_range, size_basis, customs_import_count_12m, customs_last_import_at, customs_source, customs_status, lead_library, upstream_partners, downstream_customers, customs_origin_countries, customs_main_suppliers, customs_volume, customs_detail, legal_representative, key_person_name, key_person_title, key_person_email, key_person_phone, key_person_source, key_person_status, key_person_note, channel_verdict, channel_basis, channel_confidence)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         company, contact, contactTitle, email, phone, whatsapp, website, country, language,
         businessType, evaluated.product_tags, source, museChannel, owner, status, nextFollowAt, notes, estAmount, currency, nextAction, lostReason,
         companySize, employeeRange, sizeBasis, customsCount, customsLastImportAt, customsSource, customsStatus,
         leadLibrary, upstreamPartners, downstreamCustomers, customsOriginCountries, customsMainSuppliers, customsVolume, customsDetail,
-        legalRepresentative, keyPersonName, keyPersonTitle, keyPersonEmail, keyPersonPhone, keyPersonSource, keyPersonStatus, keyPersonNote
+        legalRepresentative, keyPersonName, keyPersonTitle, keyPersonEmail, keyPersonPhone, keyPersonSource, keyPersonStatus, keyPersonNote, channelVerdict, channelBasis, channelConfidence
       ).run();
 
       inserted += 1;
@@ -798,6 +854,7 @@ export async function onRequestPost(context) {
       inserted,
       skipped,
       filteredLowScore,
+      filteredCompetitor,
       avgScore,
       channelBreakdown: channelCounts,
       libraryBreakdown: libraryCounts,
@@ -825,8 +882,11 @@ export async function onRequestPut(context) {
     if (!ids.length) return jsonResponse({ ok: false, error: "invalid_ids" }, 400);
     try {
       const marks = ids.map(() => "?").join(",");
-      const res = await env.DB.prepare(`UPDATE crm_leads SET lead_library = ?, updated_at = datetime('now') WHERE id IN (${marks})`).bind(lib, ...ids).run();
-      return jsonResponse({ ok: true, updated: (res && res.meta && res.meta.changes) || ids.length, lead_library: lib });
+      // 同行制造商不进关键线索库（已回复/高意向/成交的真实客户除外）
+      const guard = lib === "key" ? ` AND NOT (channel_verdict='competitor' AND status NOT IN ('replied','qualified','won'))` : "";
+      const res = await env.DB.prepare(`UPDATE crm_leads SET lead_library = ?, updated_at = datetime('now') WHERE id IN (${marks})${guard}`).bind(lib, ...ids).run();
+      const updated = (res && res.meta && res.meta.changes) || 0;
+      return jsonResponse({ ok: true, updated, blockedCompetitor: lib === "key" ? ids.length - updated : 0, lead_library: lib });
     } catch (e) {
       return jsonResponse({ ok: false, error: "server_error", detail: String(e && e.message || e) }, 500);
     }
@@ -884,7 +944,10 @@ export async function onRequestPut(context) {
     ["key_person_phone", (v) => cleanStr(v, 80)],
     ["key_person_source", (v) => cleanStr(v, 500)],
     ["key_person_status", (v) => normalizeKeyPersonStatus(v, body.key_person_name)],
-    ["key_person_note", (v) => cleanStr(v, 500)]
+    ["key_person_note", (v) => cleanStr(v, 500)],
+    ["channel_verdict", (v) => normalizeChannelVerdict(v)],
+    ["channel_basis", (v) => cleanStr(v, 1000)],
+    ["channel_confidence", (v) => normalizeChannelConfidence(v)]
   ];
 
   for (const [col, fn] of fields) {
@@ -899,7 +962,8 @@ export async function onRequestPut(context) {
   }
 
   // 自动升级：状态变为已回复/高意向/已成交且未显式指定所属库时，自动进关键线索库
-  if (body.status !== undefined && KEY_STATUSES.has(String(body.status)) && body.lead_library === undefined) {
+  if (body.status !== undefined && KEY_STATUSES.has(String(body.status)) && body.lead_library === undefined
+      && normalizeChannelVerdict(body.channel_verdict) !== "competitor") {
     sets.push(`lead_library = ?`);
     binds.push("key");
   }
@@ -909,11 +973,17 @@ export async function onRequestPut(context) {
 
   try {
     await env.DB.prepare(`UPDATE crm_leads SET ${sets.join(", ")} WHERE id = ?`).bind(...binds).run();
+    // 判定明确为同行制造商：移出关键线索库（已回复/高意向/成交的真实客户除外）
+    if (body.channel_verdict !== undefined && normalizeChannelVerdict(body.channel_verdict) === "competitor") {
+      try {
+        await env.DB.prepare(`UPDATE crm_leads SET lead_library='scraped' WHERE id = ? AND status NOT IN ('replied','qualified','won')`).bind(id).run();
+      } catch {}
+    }
     // 自动升级：未显式指定所属库时，静态分 ≥75 自动流入关键线索库
     if (body.lead_library === undefined) {
       try {
         const row = await env.DB.prepare(`SELECT * FROM crm_leads WHERE id = ?`).bind(id).first();
-        if (row && row.lead_library !== "key" && evaluateLeadQuality(row).static_score >= KEY_STATIC_SCORE_THRESHOLD) {
+        if (row && row.lead_library !== "key" && normalizeChannelVerdict(row.channel_verdict) !== "competitor" && evaluateLeadQuality(row).static_score >= KEY_STATIC_SCORE_THRESHOLD) {
           await env.DB.prepare(`UPDATE crm_leads SET lead_library='key' WHERE id = ?`).bind(id).run();
         }
       } catch {}
