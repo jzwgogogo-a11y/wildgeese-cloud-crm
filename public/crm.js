@@ -30,7 +30,8 @@
     linkedin: "LinkedIn 决策人",
     inquiry: "官网询盘",
     migration: "原 CRM 迁移",
-    manual: "手动录入"
+    manual: "手动录入",
+    subscriber: "官网订阅"
   };
 
   const SOURCE_LABEL = {
@@ -69,6 +70,7 @@
     countries: [],
     channelStats: {},
     recentRuns: [],
+    pipeline: [], channelEffectiveness: [], templateStats: [], pagination: null, offset: 0,
     currentUser: { id: "jiangziwen", name: "蒋子文" },
     users: [{ id: "jiangziwen", name: "蒋子文" }, { id: "chenbohan", name: "陈波含" }],
     // Muse 融合搜客配置
@@ -227,7 +229,8 @@
     document.head.appendChild(style);
   }
 
-  async function loadLeads() {
+  async function loadLeads(append) {
+    if (!append) crmState.offset = 0;
     const params = new URLSearchParams();
     if (crmState.statusFilter) params.set("status", crmState.statusFilter);
     if (crmState.countryFilter) params.set("country", crmState.countryFilter);
@@ -240,9 +243,12 @@
     if (crmState.dueOnly) params.set("dueOnly", "1");
     if (crmState.sortBy) params.set("sort", crmState.sortBy);
     if (crmState.q) params.set("q", crmState.q);
+    params.set("limit", "200"); params.set("offset", String(crmState.offset || 0));
     try {
       const data = await apiJson(`/api/admin/leads?${params.toString()}`);
-      crmState.items = data.items || [];
+      crmState.items = append ? crmState.items.concat(data.items || []) : (data.items || []);
+      crmState.pipeline = data.pipeline || []; crmState.channelEffectiveness = data.channelEffectiveness || [];
+      crmState.templateStats = data.templateStats || []; crmState.pagination = data.pagination || null;
       crmState.stats = data.stats || crmState.stats;
       crmState.countries = data.countries || [];
       crmState.channelStats = data.channelStats || {};
@@ -440,6 +446,9 @@
             </td>
             <td>
               <span class="crm-pill ${st.cls}">${esc(st.text)}</span>
+              ${Number(item.estimated_amount) > 0 ? `<div style="font-size:12px;font-weight:700;color:#15803d;margin-top:3px">预计 ${esc(item.currency || "USD")} ${Number(item.estimated_amount).toLocaleString()}</div>` : ""}
+              ${item.next_action ? `<div style="font-size:11px;color:#4b5563;margin-top:2px">下一步：${esc(item.next_action)}</div>` : ""}
+              ${item.lost_reason ? `<div style="font-size:11px;color:#9ca3af;margin-top:2px">搁置/丢单：${esc(item.lost_reason)}</div>` : ""}
               <div style="font-size:11px;color:${isDue ? "#dc2626;font-weight:700" : "#6b7280"};margin-top:4px">
                 已发 ${item.email_count || 0} 封${item.next_follow_at ? " · " + (isDue ? "待跟进 " : "跟进 ") + esc(item.next_follow_at) : ""}
               </div>
@@ -448,6 +457,7 @@
               <div class="crm-acts">
                 <button type="button" class="crm-btn primary" data-outreach-id="${item.id}">写开发信</button>
                 <button type="button" class="crm-btn" data-edit-id="${item.id}">编辑</button>
+                ${!["replied","qualified","won"].includes(item.status) ? `<button type="button" class="crm-btn" data-replied-id="${item.id}" title="客户已回复，停止后续跟进节奏">已回复</button>` : ""}
                 ${item.status !== "bounced" ? `<button type="button" class="crm-btn" data-bounce-id="${item.id}" title="标记为退信无效并降权">退信</button>` : ""}
                 <button type="button" class="crm-btn danger" data-del-id="${item.id}">删</button>
               </div>
@@ -517,6 +527,7 @@
           <tbody>${rowsHtml}</tbody>
         </table>
       </div>
+      ${crmState.pagination && crmState.pagination.truncated ? `<div style="margin-top:10px;font-size:12px;color:#b45309">已显示 ${crmState.items.length} 条${crmState.pagination.totalFiltered != null ? ` / 共 ${crmState.pagination.totalFiltered} 条` : ""}，还有更多未显示。<button type="button" class="crm-btn" id="crm-load-more" style="margin-left:8px">加载更多</button></div>` : (crmState.pagination && crmState.pagination.totalFiltered != null ? `<div style="margin-top:10px;font-size:12px;color:#6b7280">共 ${crmState.pagination.totalFiltered} 条</div>` : "")}
     `;
 
     const doFilter = () => {
@@ -585,6 +596,17 @@
       b.addEventListener("click", () => {
         const lead = crmState.items.find((x) => x.id === Number(b.dataset.editId));
         if (lead) openLeadModal(lead);
+      });
+    });
+    const moreBtn = document.getElementById("crm-load-more");
+    if (moreBtn) moreBtn.addEventListener("click", () => { crmState.offset = crmState.items.length; loadLeads(true); });
+    container.querySelectorAll("[data-replied-id]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        try {
+          await apiJson("/api/admin/leads", { method: "PUT", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: Number(b.dataset.repliedId), status: "replied", next_follow_at: "" }) });
+          toast("已标记为已回复，后续跟进节奏已停止"); loadLeads();
+        } catch (e) { toast("操作失败：" + e.message, true); }
       });
     });
     container.querySelectorAll("[data-bounce-id]").forEach((b) => {
@@ -705,7 +727,8 @@
 
     const chEntries = Object.entries(crmState.channelStats || {}).sort((a, b) => b[1] - a[1]);
     const chTotal = chEntries.reduce((acc, [, v]) => acc + v, 0) || 1;
-    const chBarsHtml = chEntries.length
+    const effHtml = (crmState.channelEffectiveness || []).length ? `<table style="margin-bottom:12px"><thead><tr><th>途径</th><th>入库</th><th>已发信</th><th>已回复</th><th>回复率</th><th>高意向</th><th>成交</th></tr></thead><tbody>${crmState.channelEffectiveness.map((m) => `<tr><td>${esc(CHANNEL_LABEL[m.channel] || m.channel)}</td><td>${m.total}</td><td>${m.emailed}</td><td>${m.replied}</td><td><b>${m.replyRate}%</b></td><td>${m.qualified} (${m.qualifiedRate}%)</td><td>${m.won} (${m.wonRate}%)</td></tr>`).join("")}</tbody></table><div style="font-size:11px;color:#6b7280;margin-bottom:10px">历史转化供下次搜客配比参考：回复率高的途径可加大占比。</div>` : "";
+    const chBarsHtml = effHtml + (chEntries.length
       ? chEntries.map(([k, v]) => {
           const pct = Math.round((v / chTotal) * 100);
           return `<div style="margin-bottom:10px">
@@ -716,7 +739,7 @@
             <div class="crm-bar-meter"><i style="width:${pct}%"></i></div>
           </div>`;
         }).join("")
-      : `<div style="padding:20px 0;text-align:center;color:#9ca3af;font-size:12px">入库后自动统计各获客途径占比。</div>`;
+      : `<div style="padding:20px 0;text-align:center;color:#9ca3af;font-size:12px">入库后自动统计各获客途径占比。</div>`);
 
     container.innerHTML = `
       <div class="crm-card" style="margin-bottom:14px">
@@ -1001,7 +1024,35 @@
             </div>
           </div>
         </div>
+        <div class="crm-card" style="max-width:620px;margin-top:14px">
+          <h3>开发信模板（可编辑，留空用默认）</h3>
+          <p class="sub">按场景 × 语种保存你自己的话术，写开发信时自动套用。可用占位符：{company} 公司、{contact} 联系人、{country} 国家、{sender_name} 署名。清空保存即恢复默认模板。</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+            <select class="crm-in" id="tpl-stage" style="width:auto"><option value="intro">首封破冰</option><option value="followup">3天跟进</option><option value="sample">样品与报价推进</option></select>
+            <select class="crm-in" id="tpl-lang" style="width:auto">${Object.entries(LANG_LABEL).map(([k,v]) => `<option value="${k}">${v}</option>`).join("")}</select>
+          </div>
+          <input class="crm-in" id="tpl-subject" placeholder="主题（留空用默认）" style="margin-bottom:8px" />
+          <textarea class="crm-ta" id="tpl-body" rows="8" placeholder="正文（留空用默认）"></textarea>
+          <div style="display:flex;justify-content:flex-end;margin-top:10px"><button type="button" class="crm-btn primary" id="tpl-save-btn">保存模板</button></div>
+          ${(crmState.templateStats || []).length ? `<div style="margin-top:14px;font-size:12px;color:#4b5563"><b>各场景回复率</b>（台账统计）：${crmState.templateStats.map((t) => `${esc({intro:"首封",followup:"跟进",sample:"样品报价"}[t.stage] || t.stage)} 发 ${t.sent} 封 · 回复 ${t.replied_leads} 家 · ${t.replyRate}%`).join("；")}</div>` : ""}
+        </div>
       `;
+      const templates = st.templates || {};
+      const tplKey = () => document.getElementById("tpl-stage").value + "_" + document.getElementById("tpl-lang").value;
+      const fillTpl = () => { const t = templates[tplKey()] || {}; document.getElementById("tpl-subject").value = t.subject || ""; document.getElementById("tpl-body").value = t.body || ""; };
+      document.getElementById("tpl-stage").addEventListener("change", fillTpl);
+      document.getElementById("tpl-lang").addEventListener("change", fillTpl);
+      fillTpl();
+      document.getElementById("tpl-save-btn").addEventListener("click", async () => {
+        const subject = document.getElementById("tpl-subject").value.trim();
+        const tplBody = document.getElementById("tpl-body").value.trim();
+        if (subject || tplBody) templates[tplKey()] = { subject, body: tplBody }; else delete templates[tplKey()];
+        try {
+          await apiJson("/api/admin/crm-settings", { method: "PUT", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ templates }) });
+          toast("模板已保存"); 
+        } catch (e) { toast("保存失败：" + e.message, true); }
+      });
       document.getElementById("set-save-btn").addEventListener("click", async () => {
         try {
           await apiJson("/api/admin/crm-settings", {
@@ -1081,6 +1132,10 @@
               </select>
             </div>
             <div><label style="font-size:12px;color:#6b7280">下次跟进日期</label><input class="crm-in" id="f-follow" type="date" value="${esc(d.next_follow_at)}" /></div>
+            <div><label style="font-size:12px;color:#6b7280">预计金额</label><input class="crm-in" id="f-amount" type="number" min="0" step="any" value="${esc(d.estimated_amount || "")}" placeholder="如 5000" /></div>
+            <div><label style="font-size:12px;color:#6b7280">币种</label><select class="crm-in" id="f-currency">${["USD","EUR","GBP","CNY"].map((c) => `<option value="${c}" ${(d.currency || "USD") === c ? "selected" : ""}>${c}</option>`).join("")}</select></div>
+            <div><label style="font-size:12px;color:#6b7280">下一步动作</label><input class="crm-in" id="f-next-action" value="${esc(d.next_action || "")}" placeholder="如：发样品报价 / 等客户确认规格" /></div>
+            <div><label style="font-size:12px;color:#6b7280">丢单/搁置原因</label><input class="crm-in" id="f-lost-reason" value="${esc(d.lost_reason || "")}" placeholder="如：价格高 / 已有供应商 / 暂时无需求" /></div>
           </div>
           <div style="margin-top:10px"><label style="font-size:12px;color:#6b7280">备注</label><textarea class="crm-ta" id="f-notes" rows="3">${esc(d.notes)}</textarea></div>
           <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px">
@@ -1113,7 +1168,11 @@
         quality_grade: document.getElementById("f-grade").value,
         status: document.getElementById("f-status").value,
         next_follow_at: document.getElementById("f-follow").value,
-        notes: document.getElementById("f-notes").value.trim()
+        notes: document.getElementById("f-notes").value.trim(),
+        estimated_amount: Number(document.getElementById("f-amount").value) || 0,
+        currency: document.getElementById("f-currency").value,
+        next_action: document.getElementById("f-next-action").value.trim(),
+        lost_reason: document.getElementById("f-lost-reason").value.trim()
       };
       if (!payload.company) return toast("请填写公司名称", true);
       try {
@@ -1330,6 +1389,8 @@
           <div style="margin-top:14px;display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:8px">
             <button type="button" class="crm-btn" id="out-copy">复制主题与正文</button>
             <button type="button" class="crm-btn" id="out-mailto">用本机邮箱打开</button>
+            <button type="button" class="crm-btn" id="out-mark-replied">客户已回复</button>
+            <button type="button" class="crm-btn" id="out-mark-bounced">退信</button>
             <button type="button" class="crm-btn primary" id="out-mark-sent">已发完 · 记入台账</button>
           </div>
           ${logsHtml}
@@ -1361,6 +1422,15 @@
       window.open(`mailto:${to}?subject=${subj}&body=${body}`, "_blank");
     };
 
+    const markStatus = async (status, msg) => {
+      try {
+        await apiJson("/api/admin/leads", { method: "PUT", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: lead.id, status, next_follow_at: "" }) });
+        toast(msg); close(); loadLeads();
+      } catch (e) { toast("操作失败：" + e.message, true); }
+    };
+    document.getElementById("out-mark-replied").onclick = () => markStatus("replied", "已标记为已回复，后续跟进节奏已停止");
+    document.getElementById("out-mark-bounced").onclick = () => { if (confirm("确认标记为退信无效？")) markStatus("bounced", "已标记为退信无效"); };
     document.getElementById("out-mark-sent").onclick = async () => {
       try {
         const res = await apiJson("/api/admin/leads-outreach", {
@@ -1369,7 +1439,7 @@
           body: JSON.stringify({
             action: "log_manual",
             leadId: lead.id,
-            language: draft.lang,
+            language: draft.lang, stage: draft.stage || "intro",
             to: document.getElementById("out-to").value.trim(),
             subject: document.getElementById("out-subj").value.trim(),
             body: document.getElementById("out-body").value.trim()
