@@ -10,3 +10,7 @@ database_id = "09183de2-6816-4ded-b874-0e6f5f251716"
 [[services]]
 binding = "MAILER"
 service = "wg-mail-sender"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "wg-postiz-media"
