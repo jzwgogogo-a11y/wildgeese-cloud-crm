@@ -48,6 +48,9 @@
     currentUser: { id: "jiangziwen", name: "蒋子文" },
     users: [{ id: "jiangziwen", name: "蒋子文" }, { id: "chenbohan", name: "陈波含" }],
     mailSettings: null,
+    museChannel: "google",
+    museTarget: "Germany",
+    museCount: 15,
     discoverItems: [],
     activeLead: null,
     draftLang: "en",
@@ -532,68 +535,152 @@
     }
   }
 
+  const MUSE_CHANNELS = [
+    {
+      id: "google",
+      label: "1. Google 精准搜客",
+      defaultTarget: "Germany",
+      placeholder: "国家（如 Germany / Qatar / France / Philippines）",
+      desc: "用 Google 精准语法直搜目标国家的劳保经销商、进口商、贴牌商官网与 Impressum 邮箱。",
+      strategy: (target) => `1. 使用 Google 精准搜索语法挖掘【${target}】的劳保经销商（PPE Distributor / Wholesaler）、工业安全进口商（Importer）与自有品牌工装商（Private Label Workwear），例如结合 "EN ISO 20471"、"hi-vis workwear"、"PPE distributor"、"Arbeitsschutz"（德语区）及官网 Contact / Impressum 页面。\n2. 排除中国同行工厂、黄页聚合页与无真实邮箱的空壳站。`
+    },
+    {
+      id: "expo",
+      label: "2. 全球劳保展会展商",
+      defaultTarget: "德国 A+A 劳保展 / 迪拜 Intersec",
+      placeholder: "展会名（如 德国 A+A / 迪拜 Intersec / 法国 Expoprotection / 美国 NSC）",
+      desc: "直接抓国际 PPE/劳保展会公开的海外展商名录，100% 对口品牌商与区域总代。",
+      strategy: (target) => `1. 检索【${target}】近两届公开的参展商名录（Exhibitor List），筛选主营 Workwear / Protective Clothing / Hi-Vis / Rainwear / PPE 的海外本土品牌商、经销商与贸易商（排除中国大陆参展工厂）。\n2. 逐家打开展商真实官网的 Contact / About / Impressum 页面，提取采购或销售邮箱与联系人姓名。`
+    },
+    {
+      id: "maps",
+      label: "3. Google Maps 本地批发商",
+      defaultTarget: "Hamburg / Munich / Dubai / Doha",
+      placeholder: "目标工业/港口城市（如 Dubai / Doha / Hamburg / Manila）",
+      desc: "按目标工业/港口城市扫 Google Maps 上的本地实体劳保批发商与安全装备供应商。",
+      strategy: (target) => `1. 在 Google Maps 按城市【${target}】搜索 "PPE wholesaler"、"workwear supplier"、"safety equipment distributor"、"Arbeitsschutz Großhandel" 等关键词，筛选有实体仓/展厅与独立官网的本地批发商。\n2. 进入商家官网核实邮箱、电话、WhatsApp 与联系人，排除纯个人零售小店。`
+    },
+    {
+      id: "tender",
+      label: "4. 政府与工程中标商",
+      defaultTarget: "欧盟 TED / 英国 Find a Tender / 中东",
+      placeholder: "招标地区（如 欧盟 TED / 英国 / 菲律宾 PhilGEPS / 中东）",
+      desc: "专挖近半年中标反光服/防护工装项目的当地承包商与贸易商，客单大、最缺源头工厂。",
+      strategy: (target) => `1. 检索【${target}】近 6 个月公开招标与中标公告（关键词：hi-vis, reflective vest, protective workwear, flame resistant clothing, PPE apparel, rainwear）。\n2. 重点锁定【已中标】或长期投标的当地供应公司/承包商，进入其官网核实采购邮箱与联系人，在 notes 里写清其近期中标项目或产品方向。`
+    },
+    {
+      id: "customs",
+      label: "5. 海关进口商与企业库",
+      defaultTarget: "USA (ImportYeti) / UK / France / Germany",
+      placeholder: "国家/数据源（如 USA ImportYeti / UK / France / Germany）",
+      desc: "通过公开海关提单（ImportYeti）及官方企业库，找已经在从中国买货的成熟买家。",
+      strategy: (target) => `1. 通过公开进出口数据与企业名录（如 ImportYeti 查美国进口 safety vest / hi-vis workwear 的真实进口商，或英国 Companies House、法国企业库、德国 North Data），寻找已经在采购防护工装/反光服的成熟进口商。\n2. 进入其官网核实公开采购/销售邮箱与负责人，在 notes 中注明其进口品类或品牌定位。`
+    },
+    {
+      id: "linkedin",
+      label: "6. LinkedIn 补全决策人",
+      defaultTarget: "已有线索补决策人（如 Purchasing Manager / Buyer）",
+      placeholder: "目标岗位或国家（如 Purchasing Manager / Managing Director）",
+      desc: "针对只有 info@/sales@ 泛邮箱的目标公司，挖出采购经理或老板姓名，升级为 A 级优质客户。",
+      strategy: (target) => `1. 针对【${target}】方向的海外 PPE/工装经销商，结合 LinkedIn 与公司官网，重点查找 Purchasing Manager / Procurement / Product Manager / Buyer / Managing Director 的真实姓名及对应企业邮箱。\n2. 优先保留【企业域名邮箱 + 真实决策人姓名】的 A 级优质客户，绝不编造邮箱。`
+    }
+  ];
+
   function renderMuseTab(container) {
-    const musePrompt = `请帮我为 WILD GEESE（防护工装与反光服源头工厂，主营 EN ISO 20471 反光服、EN 343 防水雨衣、阻燃/防静电工装，MOQ 100 件 OEM/ODM）搜集 15 家【目标国家，如：德国 / 法国 / 卡塔尔 / 菲律宾】的劳保经销商、进口商或自有品牌商。
+    const ch = MUSE_CHANNELS.find((x) => x.id === crmState.museChannel) || MUSE_CHANNELS[0];
+    const target = crmState.museTarget || ch.defaultTarget;
+    const count = Number(crmState.museCount) || 15;
+    const userId = crmState.currentUser.id || "jiangziwen";
 
-要求：
-1. 必须核实真实官网与公开联系邮箱（优先采购/销售邮箱或德国 Impressum 负责人邮箱），不要编造。
-2. 最终只输出一个标准 JSON 数组（可直接导入我的大雁官网后台），字段严格如下：
-[
-  {
-    "company": "公司全称",
-    "contact": "联系人姓名（没有则留空）",
-    "email": "联系邮箱",
-    "website": "官网完整链接",
-    "country": "国家英文名（如 Germany / Qatar / Philippines）",
-    "business_type": "PPE distributor / importer / private label",
-    "source": "muse",
-    "notes": "一句话说明主营产品与切入点"
-  }
-]`;
+    const musePrompt = `你是 WILD GEESE（宿迁赛德宝科技有限公司，https://wildgeeseworkwear.com）的专业外贸 B2B 获客助手。
+核心优势：2008 年建厂、BSCI 验厂、OEKO-TEX Standard 100 认证，主营 EN ISO 20471 / ANSI 107 高可视反光服、EN 343 防水透气雨衣、FR 阻燃服、EN 1149 防静电与 EN 13034 防化服，支持 OEM/ODM 贴牌，MOQ 低至 100 件。
 
-    container.innerHTML = `
-      <div class="crm-grid-2">
-        <div class="crm-card">
-          <h3>日常交给 Muse 跑获客 · 标准指令</h3>
-          <p class="sub">把下面这段指令发给 Muse；Muse 跑完吐出 JSON 后，点右上角「导入 CSV / JSON」粘贴即可自动去重入库，再按客户语言一键生成开发信。</p>
-          <div class="crm-code" id="muse-prompt-box">${esc(musePrompt)}</div>
-          <div style="margin-top:10px;display:flex;gap:8px">
-            <button type="button" class="crm-btn primary" id="copy-muse-prompt">一键复制给 Muse 的指令</button>
-            <button type="button" class="crm-btn" id="open-import-from-muse">直接去导入 Muse 结果</button>
-          </div>
-        </div>
-        <div class="crm-card">
-          <h3>自动化直推接口（可选）</h3>
-          <p class="sub">如果后续想让 Muse / 脚本直接推线索进大雁后台，无需改代码，直接 POST 到下面接口（复用后台已有的 Service Token 鉴权）：</p>
-          <div class="crm-code">POST https://crm.wildgeeseworkwear.com/api/admin/leads
-Headers:
-  Content-Type: application/json
-  CF-Access-Client-Id: &lt;你的 Service Token ID&gt;
-  CF-Access-Client-Secret: &lt;你的 Service Token Secret&gt;
+【本次获客渠道】：${ch.label}
+【目标范围】：${target}
+【目标数量】：${count} 家有效企业
+【入库归属账号】：${userId}（密码：<这里填入你的登录密码>）
 
+【第一步：搜客与核实要求】
+${ch.strategy(target)}
+3. 必须核实真实官网与公开邮箱，严禁编造邮箱；每家写一句中文业务切入点（说明主营什么、适合推哪类工装或 100 件贴牌）。
+
+【第二步：全自动直推入库到我的云端 CRM（无需手动导入）】
+搜集核实完毕后，直接用脚本/curl 依次调用以下两个接口写入我的 CRM（系统自动全局查重防撞单，并按国家自动匹配开发信语言）：
+
+1) 登录获取 30 天有效 Cookie：
+POST https://crm.wildgeeseworkwear.com/api/auth/otp
+Content-Type: application/json
+Body: {"action":"password","username":"${userId}","password":"<这里填入你的登录密码>"}
+
+从响应头提取 Set-Cookie 中的 __Host-wg_admin_session=...
+
+2) 携带该 Cookie 批量推送线索：
+POST https://crm.wildgeeseworkwear.com/api/admin/leads
+Content-Type: application/json
+Cookie: __Host-wg_admin_session=<上一步拿到的值>
 Body:
 {
   "source": "muse",
   "items": [
     {
-      "company": "Example Safety GmbH",
-      "contact": "Max Mustermann",
-      "email": "sales@example-safety.de",
-      "website": "https://example-safety.de",
-      "country": "Germany",
-      "business_type": "PPE Distributor",
-      "notes": "主营 EN ISO 20471 高可视夹克"
+      "company": "公司全称",
+      "contact": "联系人姓名（未查到留空）",
+      "email": "官网核实到的真实邮箱",
+      "phone": "电话（可选）",
+      "whatsapp": "WhatsApp（可选）",
+      "website": "https://对方官网首页",
+      "country": "国家英文名（如 Germany / Qatar / USA / Philippines）",
+      "business_type": "PPE Distributor / Importer / Private Label / Tender Winner",
+      "notes": "一句话中文主营说明、来源渠道（${ch.label}）与切入点"
     }
   ]
-}</div>
-          <p class="sub" style="margin-top:10px">系统会自动按邮箱/官网去重，并根据国家自动识别开发信语言（如 Germany → 德语 DE，France → 法语 FR，Qatar → 阿语 AR）。</p>
+}
+
+（兜底：若当前环境网络无法直接 POST，请直接输出完整 items JSON 数组给我，我去后台一键粘贴导入。）
+
+【第三步：汇报结果】
+汇报：1) 新增 inserted 条、重复跳过 skipped 条；2) 本批最值得优先跟进的 Top 3 优质客户。`;
+
+    container.innerHTML = `
+      <div class="crm-card" style="margin-bottom:14px">
+        <h3>选择获客途径（6 大渠道一键切换 · 直接交给 Muse 全自动跑并直推入库）</h3>
+        <p class="sub">${esc(ch.desc)} 当前登录账号 <b>${esc(crmState.currentUser.name)}（${esc(userId)}）</b>，推送的线索将自动归属到你名下并全库防撞单。</p>
+        <div class="crm-qbar" style="margin-bottom:12px">
+          ${MUSE_CHANNELS.map((c) => `<button type="button" class="crm-qchip ${c.id === ch.id ? "on" : ""}" data-muse-ch="${c.id}">${esc(c.label)}</button>`).join("")}
         </div>
+        <div class="crm-bar" style="margin-bottom:12px">
+          <input id="muse-target-in" value="${esc(target)}" placeholder="${esc(ch.placeholder)}" style="max-width:420px" />
+          <select id="muse-count-sel" style="width:120px">
+            ${[10, 15, 20, 30].map((n) => `<option value="${n}" ${count === n ? "selected" : ""}>搜 ${n} 家</option>`).join("")}
+          </select>
+          <button type="button" class="crm-btn primary" id="copy-muse-prompt">一键复制给 Muse 的全自动指令</button>
+          <button type="button" class="crm-btn" id="open-import-from-muse">兜底：手动导入 JSON</button>
+        </div>
+        <div class="crm-code" id="muse-prompt-box" style="max-height:360px">${esc(musePrompt)}</div>
       </div>
     `;
 
+    container.querySelectorAll("[data-muse-ch]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextCh = MUSE_CHANNELS.find((x) => x.id === btn.dataset.museCh);
+        crmState.museChannel = btn.dataset.museCh;
+        if (nextCh) crmState.museTarget = nextCh.defaultTarget;
+        renderCrm();
+      });
+    });
+
+    document.getElementById("muse-target-in").addEventListener("change", (e) => {
+      crmState.museTarget = e.target.value.trim();
+      renderCrm();
+    });
+    document.getElementById("muse-count-sel").addEventListener("change", (e) => {
+      crmState.museCount = Number(e.target.value) || 15;
+      renderCrm();
+    });
     document.getElementById("copy-muse-prompt").addEventListener("click", async () => {
-      await navigator.clipboard.writeText(musePrompt);
-      toast("已复制 Muse 搜客指令");
+      const text = document.getElementById("muse-prompt-box").textContent || musePrompt;
+      await navigator.clipboard.writeText(text);
+      toast(`已复制「${ch.label}」Muse 全自动指令`);
     });
     document.getElementById("open-import-from-muse").addEventListener("click", openImportModal);
   }
