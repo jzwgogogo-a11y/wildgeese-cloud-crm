@@ -461,24 +461,16 @@
 
           const comp = item.completeness || { percent: 0, missing: [] };
           const compCls = comp.percent >= 80 ? "done" : comp.percent >= 50 ? "warn" : "danger";
-          const keyPersonLine = (item.key_person_name || item.legal_representative)
-            ? `<div style="font-size:11px;color:#7c2d12;margin-top:2px"><b>关键负责人：${esc(item.key_person_name || "—")}</b>${item.key_person_title ? "（" + esc(item.key_person_title) + "）" : ""}${item.legal_representative ? " · 法人/董事总经理：" + esc(item.legal_representative) : ""}${item.key_person_email ? " · " + esc(item.key_person_email) : ""}${item.key_person_phone ? " · " + esc(item.key_person_phone) : ""}</div>`
-            : `<div style="font-size:11px;color:#9ca3af;margin-top:2px">关键负责人：${item.key_person_status === "not_found" ? "未找到" + (item.key_person_note ? "（" + esc(item.key_person_note) + "）" : "") : "未查"}</div>`;
-          const chainLine = (item.upstream_partners || item.downstream_customers)
-            ? `<div style="font-size:11px;color:#374151;margin-top:2px">${item.upstream_partners ? "上游：" + esc(item.upstream_partners) : ""}${item.upstream_partners && item.downstream_customers ? " · " : ""}${item.downstream_customers ? "下游：" + esc(item.downstream_customers) : ""}</div>` : "";
-          const customsDetailLine = (item.customs_origin_countries || item.customs_main_suppliers || item.customs_volume || item.customs_detail)
-            ? `<div style="font-size:11px;color:#374151;margin-top:2px">海关明细：${esc([item.customs_origin_countries ? "来源国 " + item.customs_origin_countries : "", item.customs_main_suppliers ? "主要供应商 " + item.customs_main_suppliers : "", item.customs_volume ? "货量/金额 " + item.customs_volume : "", item.customs_detail || ""].filter(Boolean).join(" · "))}</div>` : "";
           return `<tr>
             <td style="width:28px"><input type="checkbox" data-select-id="${item.id}" ${crmState.selectedIds.has(item.id) ? "checked" : ""} /></td>
             <td>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                <span style="font-weight:600;color:#111827">${esc(item.company)}</span>
+                <button type="button" data-detail-id="${item.id}" title="点开看分栏详情" style="font-weight:600;color:#1d4ed8;background:none;border:none;padding:0;cursor:pointer;font-size:14px;text-align:left">${esc(item.company)}</button>
                 <button type="button" class="crm-score-btn ${qCls}" data-score-id="${item.id}" title="点击查看 100 分制得分拆解">${esc(qPrefix)} · ${item.quality_score || 0}分</button>
               </div>
               ${item.website ? `<a href="${esc(item.website)}" target="_blank" rel="noopener" style="font-size:12px;color:#2563eb;text-decoration:none">${esc(item.website.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</a>` : ""}
               ${item.business_type ? `<div style="font-size:12px;color:#6b7280;margin-top:2px">${esc(item.business_type)}</div>` : ""}
               <div style="font-size:11px;color:#4b5563;margin-top:2px" title="${esc([item.size_basis, item.customs_source].filter(Boolean).join("；"))}">${esc(sizeCustomsLine(item))}</div>
-              ${keyPersonLine}${chainLine}${customsDetailLine}
               <div style="margin-top:3px"><span class="crm-pill ${compCls}" title="缺：${esc((comp.missing || []).join("、") || "无")}">信息完整度 ${comp.percent}%${comp.missing && comp.missing.length ? " · 缺 " + esc(comp.missing.slice(0, 4).join("、")) + (comp.missing.length > 4 ? " 等" : "") : " · 已齐全"}</span></div>
               ${tagsHtml}
             </td>
@@ -510,6 +502,7 @@
                 ${isKey
                   ? `<button type="button" class="crm-btn" data-library-id="${item.id}" data-library-to="scraped" title="移回抓取库">移回抓取库</button>`
                   : `<button type="button" class="crm-btn" data-library-id="${item.id}" data-library-to="key" title="升为关键线索，之后重点补全上下游/海关/关键负责人">升为关键线索</button>`}
+                <button type="button" class="crm-btn" data-detail-id="${item.id}">详情</button>
                 <button type="button" class="crm-btn" data-edit-id="${item.id}">编辑</button>
                 ${!["replied","qualified","won"].includes(item.status) ? `<button type="button" class="crm-btn" data-replied-id="${item.id}" title="客户已回复，停止后续跟进节奏">已回复</button>` : ""}
                 ${item.status !== "bounced" ? `<button type="button" class="crm-btn" data-bounce-id="${item.id}" title="标记为退信无效并降权">退信</button>` : ""}
@@ -528,7 +521,7 @@
         ${isKey
           ? "<b>关键线索库</b>：重点客户，信息要补全——法人/董事总经理、关键负责人（采购/决策）姓名职位与直联、上游供应商、下游客户/渠道、海关记录明细。列表「信息完整度」会标出还缺什么，点「编辑」补录。"
           : "<b>抓取库</b>：自动化搜客抓取进来的总库，先在这里筛选。点「升为关键线索」进入关键线索库重点补全信息。"}
-        <br>自动升级规则（不黑箱）：客户<b>已回复 / 高意向 / 已成交</b>自动进关键线索库；综合价值分 <b>≥85 分</b>（S 级，总分 100）自动流入关键线索库；其余先进抓取库。手动升/移回随时可改（≥85 分移回后刷新列表会按规则再次自动升入）。
+        <br>自动升级规则（不黑箱）：客户<b>已回复 / 高意向 / 已成交</b>自动进关键线索库；静态价值分 <b>≥75 分</b>（静态满分 80）自动流入关键线索库；其余先进抓取库。手动升/移回随时可改（≥75 分移回后刷新列表会按规则再次自动升入）。
       </div>
       <div class="crm-qbar">
         <span style="font-size:12px;color:#6b7280;font-weight:600">批量：已选 <b id="crm-selected-count">${crmState.selectedIds.size}</b> 家</span>
@@ -700,6 +693,12 @@
         if (lead) openOutreachModal(lead);
       });
     });
+    container.querySelectorAll("[data-detail-id]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const lead = crmState.items.find((x) => x.id === Number(b.dataset.detailId));
+        if (lead) openLeadDetailModal(lead);
+      });
+    });
     container.querySelectorAll("[data-edit-id]").forEach((b) => {
       b.addEventListener("click", () => {
         const lead = crmState.items.find((x) => x.id === Number(b.dataset.editId));
@@ -787,6 +786,109 @@
     document.getElementById("score-close").onclick = close;
     document.getElementById("score-modal-bg").addEventListener("click", (e) => {
       if (e.target.id === "score-modal-bg") close();
+    });
+  }
+
+
+  // 线索详情：点公司名/「详情」打开，分栏整理，不把所有数据堆在一起
+  function openLeadDetailModal(lead) {
+    const modalRoot = document.getElementById("crm-modal-root");
+    const comp = lead.completeness || { percent: 0, missing: [] };
+    const st = STATUS_LABEL[lead.status] || { text: lead.status || "待发信" };
+    const has = (v) => Boolean(String(v || "").trim());
+    const link = (v) => has(v) && /^https?:\/\//i.test(String(v).trim())
+      ? `<a href="${esc(String(v).trim())}" target="_blank" rel="noopener" style="color:#2563eb;word-break:break-all">${esc(String(v).trim())}</a>`
+      : esc(v);
+    const row = (label, value, missing) => `
+      <div style="display:flex;gap:10px;padding:5px 0;border-bottom:1px dashed #eef2f7;font-size:13px;line-height:1.6">
+        <div style="width:118px;flex:none;color:#6b7280">${label}</div>
+        <div style="flex:1;color:#111827;word-break:break-word">${has(value) ? value : `<span style="color:#b45309">${missing || "暂无"}</span>`}</div>
+      </div>`;
+    const section = (title, rows) => `
+      <div style="margin-bottom:14px">
+        <div style="font-size:13px;font-weight:700;color:#111827;background:#f1f5f9;border-radius:8px;padding:6px 10px;margin-bottom:4px">${title}</div>
+        ${rows}
+      </div>`;
+    const breakdown = (Array.isArray(lead.score_breakdown) ? lead.score_breakdown : [])
+      .map((b) => `${esc(b.dim)} ${b.pts}/${b.max}`).join(" · ");
+    const customsCount = Number(lead.customs_import_count_12m);
+    const customsCountText = lead.customs_status === "found" ? `近12个月进口 ${customsCount} 次`
+      : lead.customs_status === "none" ? "已查无记录（0 次）"
+      : lead.customs_status === "not_public" ? "该国企业级不公开（记 0）" : "";
+    const amount = Number(lead.estimated_amount) > 0
+      ? `${esc(lead.currency || "USD")} ${Number(lead.estimated_amount).toLocaleString()}` : "";
+
+    modalRoot.innerHTML = `
+      <div class="crm-modal-bg" id="detail-modal-bg">
+        <div class="crm-modal" style="max-width:680px;max-height:88vh;overflow-y:auto">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:10px">
+            <div>
+              <h3 style="margin:0;font-size:17px">${esc(lead.company)}</h3>
+              <div style="font-size:12px;color:#6b7280;margin-top:3px">
+                ${esc(LIBRARY_LABEL[lead.lead_library] || "抓取库")} · ${esc(st.text)} · ${esc(lead.quality_grade || "B")}级 综合 ${lead.quality_score || 0} 分（静态 ${lead.static_score || 0}/80 + 互动 ${lead.engage_score || 0}/20）
+              </div>
+              <div style="font-size:12px;margin-top:3px">信息完整度 <b>${comp.percent}%</b>${comp.missing && comp.missing.length ? ` · 还缺：<span style="color:#b45309">${esc(comp.missing.join("、"))}</span>` : " · 已齐全"}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex:none">
+              <button type="button" class="crm-btn" id="detail-edit">编辑补录</button>
+              <button type="button" class="crm-btn" id="detail-close">关闭</button>
+            </div>
+          </div>
+          ${section("① 公司概况", [
+            row("国家 / 语言", [lead.country, LANG_LABEL[lead.language] || lead.language].filter(has).map(esc).join(" · "), "未查"),
+            row("客户类型", esc(lead.business_type), "未查"),
+            row("产品品类", esc(String(lead.product_tags || "").split(",").map((t) => t.trim()).filter(Boolean).join("、")), "暂无"),
+            row("客户规模", esc([SIZE_LABEL[lead.company_size] || "", lead.employee_range ? "员工 " + lead.employee_range : ""].filter(has).join(" · ")), "规模未知"),
+            row("规模判断依据", esc(lead.size_basis), "未查"),
+            row("官网", has(lead.website) ? link(lead.website) : "", "暂无"),
+            row("评分分项", esc(breakdown), "暂无"),
+            row("获客途径", esc(CHANNEL_LABEL[lead.muse_channel] || SOURCE_LABEL[lead.source] || lead.source), "暂无"),
+            row("入库时间", esc(String(lead.created_at || "").slice(0, 16)), "暂无")
+          ].join(""))}
+          ${section("② 关键负责人", [
+            row("法人/董事总经理", esc(lead.legal_representative), "未查"),
+            row("关键负责人", esc(lead.key_person_name), lead.key_person_status === "not_found" ? "未找到" : "未查"),
+            row("职位", esc(lead.key_person_title), "未查"),
+            row("直联邮箱", esc(lead.key_person_email), "暂无"),
+            row("直联电话", esc(lead.key_person_phone), "暂无"),
+            row("核查状态", esc(KEY_PERSON_LABEL[lead.key_person_status] || "未查") + (lead.key_person_note ? "：" + esc(lead.key_person_note) : "")),
+            row("信息来源", has(lead.key_person_source) ? link(lead.key_person_source) : "", "暂无")
+          ].join(""))}
+          ${section("③ 海关记录", [
+            row("核查状态", esc(CUSTOMS_LABEL[lead.customs_status] || "未查")),
+            row("进口次数", esc(customsCountText), "未查"),
+            row("最近进口", esc(lead.customs_last_import_at), lead.customs_status === "unchecked" || !lead.customs_status ? "未查" : "暂无记录"),
+            row("主要来源国", esc(lead.customs_origin_countries), "未查"),
+            row("主要供应商", esc(lead.customs_main_suppliers), "未查"),
+            row("货量 / 金额", esc(lead.customs_volume), "未查"),
+            row("记录明细", esc(lead.customs_detail), "暂无"),
+            row("数据来源", esc(lead.customs_source), "暂无")
+          ].join(""))}
+          ${section("④ 上下游", [
+            row("上游供应商/合作方", esc(lead.upstream_partners), "未查"),
+            row("下游客户/分销渠道", esc(lead.downstream_customers), "未查")
+          ].join(""))}
+          ${section("⑤ 联系与跟进", [
+            row("联系人", esc([lead.contact, lead.contact_title ? "（" + lead.contact_title + "）" : ""].filter(has).join("")), "暂无"),
+            row("邮箱", esc(lead.email), "缺邮箱"),
+            row("电话 / WhatsApp", esc([lead.phone ? "Tel: " + lead.phone : "", lead.whatsapp ? "WA: " + lead.whatsapp : ""].filter(has).join(" · ")), "暂无"),
+            row("负责人", esc(lead.owner), "暂无"),
+            row("开发信", esc(`已发 ${lead.email_count || 0} 封` + (lead.last_emailed_at ? " · 最近 " + String(lead.last_emailed_at).slice(0, 16) : ""))),
+            row("下次跟进", esc(lead.next_follow_at), "未排期"),
+            row("下一步动作", esc(lead.next_action), "暂无"),
+            row("预计金额", esc(amount), "暂无"),
+            row("搁置/丢单原因", esc(lead.lost_reason), "无"),
+            row("备注", esc(lead.notes), "暂无")
+          ].join(""))}
+          <div style="font-size:12px;color:#6b7280;line-height:1.6">标「未查」的是还没核查、「暂无」的是查过或本就为空，点「编辑补录」可以补。静态分 ≥75 或已回复/高意向/已成交会自动进关键线索库。</div>
+        </div>
+      </div>
+    `;
+    const close = () => { modalRoot.innerHTML = ""; };
+    document.getElementById("detail-close").onclick = close;
+    document.getElementById("detail-edit").onclick = () => openLeadModal(lead);
+    document.getElementById("detail-modal-bg").addEventListener("click", (e) => {
+      if (e.target.id === "detail-modal-bg") close();
     });
   }
 
