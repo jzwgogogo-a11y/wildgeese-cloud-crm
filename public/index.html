@@ -781,7 +781,6 @@
         </button>
         <button type="button" data-go="crm">
           <svg class="i"><use href="#i-user"/></svg>获客线索
-          <span class="count" id="nav-crm-badge" style="display:none">0</span>
         </button>
         <button type="button" data-go="data">
           <svg class="i"><use href="#i-chart"/></svg>网站数据
@@ -955,7 +954,7 @@
         <div id="data-basic-view" class="stack">
           <div class="panel">
             <div class="panel-h">
-              <h2>每日访客趋势</h2>
+              <h2>每日访客趋势 <span id="trend-updated" style="font-size:12px;font-weight:400;color:#6b7280"></span></h2>
               <div class="chart-legend">
                 <span><i class="legend-dot" style="background:#d9dce4"></i>页面浏览量</span>
                 <span><i class="legend-dot" style="background:#17213a"></i>真实访客（人）</span>
@@ -2457,6 +2456,13 @@
 
         // 常用数据 4 块
         renderTrendChart('data-trend-svg', d.series || []);
+        const trendUpd = document.getElementById('trend-updated');
+        if (trendUpd) {
+          const gen = d.generated_at ? new Date(d.generated_at) : null;
+          trendUpd.textContent = gen && !isNaN(gen)
+            ? '· 数据更新至 ' + gen.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) + '（北京时间，每 5 分钟自动刷新）'
+            : '';
+        }
 
         const sources = (d.top_sources || []).slice(0, 8).map(x => ({
           label: friendlySourceName(x.source_name) + (x.utm_campaign ? `（${x.utm_campaign}）` : ''),
@@ -3519,8 +3525,8 @@
           const pipe = d.pipeline || [];
           const total = pipe.reduce((a, x) => a + Number(x.n || 0), 0);
           el.innerHTML = total
-            ? `<b>高意向管道</b>：${total} 家 · ${pipe.map(x => `${esc(x.currency)} ${Number(x.amount || 0).toLocaleString()}`).join(' + ')} <span class="tip" title="预计金额合计，在线索编辑里填写">?</span>`
-            : `<b>高意向管道</b>：暂无 <span class="tip" title="线索标为高意向并填预计金额后，这里显示金额合计">?</span>`;
+            ? `<b>高意向管道</b>：${total} 家`
+            : `<b>高意向管道</b>：暂无`;
         } catch {}
       }
 
@@ -3539,6 +3545,6 @@
       }, 300000);
     })();
   </script>
-  <script src="/crm.js?v=20261210searchcheck1" defer></script>
+  <script src="/crm.js?v=20261210detailclean1" defer></script>
 </body>
 </html>

@@ -113,8 +113,8 @@ export function normalizeKeyPersonStatus(val, name) {
 export function leadCompleteness(row) {
   const has = (v) => Boolean(String(v || "").trim());
   const customsChecked = ["found", "none", "not_public"].includes(String(row.customs_status || ""));
-  const customsDetail = has(row.customs_detail) || has(row.customs_origin_countries) || has(row.customs_main_suppliers) || has(row.customs_volume)
-    || (customsChecked && String(row.customs_status) !== "found"); // 已查无/不公开本身就是明确结论
+  // 海关核查与海关明细分开计：已查无/不公开只算「核查」完成，
+  // 来源国/供应商/货量没有实际值就仍是缺失，不能凑满 100%
   const checks = [
     ["决策人姓名", has(row.key_person_name) || has(row.contact)],
     ["决策人职位", has(row.key_person_title) || has(row.contact_title)],
@@ -127,7 +127,9 @@ export function leadCompleteness(row) {
     ["渠道判定", normalizeChannelVerdict(row.channel_verdict) !== "unknown"],
     ["客户规模", normalizeCompanySize(row.company_size) !== "unknown"],
     ["海关核查", customsChecked],
-    ["海关明细", customsDetail],
+    ["海关主要来源国", has(row.customs_origin_countries)],
+    ["海关主要供应商", has(row.customs_main_suppliers)],
+    ["海关货量/金额", has(row.customs_volume)],
     ["上游供应商", has(row.upstream_partners)],
     ["下游客户/渠道", has(row.downstream_customers)]
   ];

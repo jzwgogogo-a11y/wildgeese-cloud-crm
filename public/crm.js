@@ -442,11 +442,7 @@
   }
 
   function updateNavBadge() {
-    const badge = document.getElementById("nav-crm-badge");
-    if (!badge) return;
-    const n = (crmState.stats.dueFollowCount || 0) + (crmState.stats.newCount || 0);
-    badge.textContent = String(n);
-    badge.style.display = n > 0 ? "" : "none";
+    // 获客线索入口不显示数字角标（2026-12-10 按要求去掉）
   }
 
   function clearQuickFilters() {
@@ -628,7 +624,6 @@
             <td class="lead-st">
               <div class="lead-st-top"><span class="crm-pill ${st.cls}">${esc(st.text)}</span>${tracking}</div>
               <div class="lead-follow${isDue ? " is-due" : ""}">已发 ${item.email_count || 0} 封${item.next_follow_at ? " · " + (isDue ? "待跟进 " : "跟进 ") + esc(item.next_follow_at.slice(5)) : ""}</div>
-              ${Number(item.estimated_amount) > 0 ? `<div class="lead-amount">预计 ${esc(item.currency || "USD")} ${Number(item.estimated_amount).toLocaleString()}</div>` : ""}
               ${item.next_action ? `<div class="lead-muted" title="下一步">→ ${esc(item.next_action)}</div>` : ""}
               ${item.lost_reason ? `<div class="lead-muted" title="搁置/丢单原因">搁置：${esc(item.lost_reason)}</div>` : ""}
             </td>
@@ -949,8 +944,33 @@
     const customsCountText = lead.customs_status === "found" ? `近12个月进口 ${customsCount} 次`
       : lead.customs_status === "none" ? "已查无记录（0 次）"
       : lead.customs_status === "not_public" ? "该国企业级不公开（记 0）" : "";
-    const amount = Number(lead.estimated_amount) > 0
-      ? `${esc(lead.currency || "USD")} ${Number(lead.estimated_amount).toLocaleString()}` : "";
+    // 联系人与关键负责人同一个人时合并显示，不重复两处
+    const normName = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/g, "");
+    const samePerson = Boolean(
+      (normName(lead.contact) && normName(lead.contact) === normName(lead.key_person_name)) ||
+      (has(lead.contact) && has(lead.key_person_email) && String(lead.email || "").trim().toLowerCase() === String(lead.key_person_email).trim().toLowerCase())
+    );
+    // 备注只留结论：网址拆到「信息来源」折叠展示，数据不丢
+    const noteUrls = String(lead.notes || "").match(/https?:\/\/[^\s；;，,）)]+/g) || [];
+    const cleanNotes = String(lead.notes || "")
+      .replace(/https?:\/\/[^\s；;，,）)]+/g, "")
+      .replace(/(证据|出处|来源|参考)\s*[:：]?\s*(?=[；;。]|$)/g, "")
+      .replace(/[；;]\s*[；;]+/g, "；")
+      .replace(/\s{2,}/g, " ")
+      .replace(/[；;\s]+$/, "")
+      .trim();
+    const sourceList = [...new Set([
+      ...(has(lead.key_person_source) ? [String(lead.key_person_source).trim()] : []),
+      ...noteUrls
+    ])];
+    const sourcesHtml = sourceList.length
+      ? `<details><summary style="cursor:pointer;color:#2563eb">信息来源 ${sourceList.length} 条（点开看）</summary><div style="margin-top:4px;display:flex;flex-direction:column;gap:2px">${sourceList.map((s) => link(s)).join("")}</div></details>`
+      : "";
+    const phoneWa = [...new Set([
+      lead.key_person_phone ? "直联: " + lead.key_person_phone : "",
+      lead.phone && lead.phone !== lead.key_person_phone ? "Tel: " + lead.phone : "",
+      lead.whatsapp ? "WhatsApp: " + lead.whatsapp : ""
+    ].filter(has))].join(" · ");
 
     modalRoot.innerHTML = `
       <div class="crm-modal-bg" id="detail-modal-bg">
@@ -974,7 +994,16 @@
               <button type="button" class="crm-btn" id="detail-close">关闭</button>
             </div>
           </div>
-          ${section("① 公司概况", [
+                    ${section("① 关键负责人", [
+            row("法人/董事总经理", esc(lead.legal_representative), "未查"),
+            row(samePerson ? "关键负责人/联系人" : "关键负责人", esc(lead.key_person_name || (samePerson ? lead.contact : "")), lead.key_person_status === "not_found" ? "未找到" : "未查"),
+            row("职位", esc(lead.key_person_title || (samePerson ? lead.contact_title : "")), "未查"),
+            row("直联邮箱", esc(lead.key_person_email || (samePerson ? lead.email : "")), "暂无"),
+            row("电话 / WhatsApp", esc(phoneWa), "暂无"),
+            row("核查状态", esc(KEY_PERSON_LABEL[lead.key_person_status] || "未查") + (lead.key_person_note ? "：" + esc(lead.key_person_note) : "")),
+            row("信息来源", sourcesHtml, "暂无")
+          ].join(""))}
+${section("② 公司概况", [
             row("国家 / 语言", [lead.country, LANG_LABEL[lead.language] || lead.language].filter(has).map(esc).join(" · "), "未查"),
             row("客户类型", esc(lead.business_type), "未查"),
             row("渠道判定", esc((VERDICT_LABEL[lead.channel_verdict] || "未判定") + (lead.channel_confidence ? "（把握程度：" + (CONFIDENCE_LABEL[lead.channel_confidence] || lead.channel_confidence) + "）" : "") + (lead.channel_verdict === "competitor" ? "——同行不进关键线索库" : ""))),
@@ -986,16 +1015,7 @@
             row("获客途径", esc(CHANNEL_LABEL[lead.muse_channel] || SOURCE_LABEL[lead.source] || lead.source), "暂无"),
             row("入库时间", esc(String(lead.created_at || "").slice(0, 16)), "暂无")
           ].join(""))}
-          ${section("② 关键负责人", [
-            row("法人/董事总经理", esc(lead.legal_representative), "未查"),
-            row("关键负责人", esc(lead.key_person_name), lead.key_person_status === "not_found" ? "未找到" : "未查"),
-            row("职位", esc(lead.key_person_title), "未查"),
-            row("直联邮箱", esc(lead.key_person_email), "暂无"),
-            row("直联电话", esc(lead.key_person_phone), "暂无"),
-            row("核查状态", esc(KEY_PERSON_LABEL[lead.key_person_status] || "未查") + (lead.key_person_note ? "：" + esc(lead.key_person_note) : "")),
-            row("信息来源", has(lead.key_person_source) ? link(lead.key_person_source) : "", "暂无")
-          ].join(""))}
-          ${section("③ 海关记录", [
+${section("③ 海关记录", [
             row("核查状态", esc(CUSTOMS_LABEL[lead.customs_status] || "未查")),
             row("进口次数", esc(customsCountText), "未查"),
             row("最近进口", esc(lead.customs_last_import_at), lead.customs_status === "unchecked" || !lead.customs_status ? "未查" : "暂无记录"),
@@ -1005,14 +1025,13 @@
             row("记录明细", esc(lead.customs_detail), "暂无"),
             row("数据来源", esc(lead.customs_source), "暂无")
           ].join(""))}
-          ${section("④ 上下游", [
+${section("④ 上下游", [
             row("上游供应商/合作方", esc(lead.upstream_partners), "未查"),
             row("下游客户/分销渠道", esc(lead.downstream_customers), "未查")
           ].join(""))}
-          ${section("⑤ 联系与跟进", [
-            row("联系人", esc([lead.contact, lead.contact_title ? "（" + lead.contact_title + "）" : ""].filter(has).join("")), "暂无"),
+${section("⑤ 联系与跟进", [
+            ...(samePerson ? [] : [row("联系人", esc([lead.contact, lead.contact_title ? "（" + lead.contact_title + "）" : ""].filter(has).join("")), "暂无")]),
             row("邮箱", esc(lead.email), "缺邮箱"),
-            row("电话 / WhatsApp", esc([lead.phone ? "Tel: " + lead.phone : "", lead.whatsapp ? "WA: " + lead.whatsapp : ""].filter(has).join(" · ")), "暂无"),
             row("负责人", esc(lead.owner), "暂无"),
             row("开发信", esc(`已发 ${lead.email_count || 0} 封` + (lead.last_emailed_at ? " · 最近 " + String(lead.last_emailed_at).slice(0, 16) : ""))),
             row("邮件打开/点击", esc(lead.email_tracking && lead.email_tracking.tracked_sent > 0
@@ -1023,14 +1042,12 @@
                   : `直发 ${lead.email_tracking.tracked_sent} 封，暂未检测到真人打开` +
                     (lead.email_tracking.machine_open_count > 0 ? `（有疑似自动打开 ${lead.email_tracking.machine_open_count} 次，可能是安全扫描/隐私预加载）` : ""))
               : "暂无可追踪的直发邮件（Gmail 手动发的追踪不到）")),
-            row("打开追踪说明", esc("只对后台「直接发送」的邮件生效。打开靠图片加载判断：对方屏蔽图片则看不到，Apple 邮件隐私可能预加载造成疑似打开（已单独标注）。「已打开」是参考信号不是铁证，没显示打开也不等于没看。")),
             row("下次跟进", esc(lead.next_follow_at), "未排期"),
             row("下一步动作", esc(lead.next_action), "暂无"),
-            row("预计金额", esc(amount), "暂无"),
             row("搁置/丢单原因", esc(lead.lost_reason), "无"),
-            row("备注", esc(lead.notes), "暂无")
+            row("备注", esc(cleanNotes), sourceList.length ? "见上方信息来源" : "暂无")
           ].join(""))}
-          ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · 突破 " + (lead.breakthrough_score ?? "—") + " 分" + (lead.is_double_high ? " · 重点攻坚" : "") + "）", [
+${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · 突破 " + (lead.breakthrough_score ?? "—") + " 分" + (lead.is_double_high ? " · 重点攻坚" : "") + "）", [
             `<div style="font-size:13px;font-weight:700;color:#7c2d12;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:6px 10px;margin:4px 0">突破可能性 ${lead.breakthrough_score ?? "—"}/100（能不能拿下他）</div>`,
             row("总分判定", esc(`突破 ${lead.breakthrough_score ?? "—"} 分 · 价值 ${lead.quality_score || 0} 分` + (lead.is_double_high ? " · 重点攻坚（价值与突破都 ≥70，优先发信/跟进/寄样品）" : "") + (lead.breakthrough_estimated ? " · 含估算，证据补齐后自动重算" : ""))),
             btRows,
@@ -1689,7 +1706,7 @@
               </select>
             </div>
             <div><label style="font-size:12px;color:#6b7280">下次跟进日期</label><input class="crm-in" id="f-follow" type="date" value="${esc(d.next_follow_at)}" /></div>
-            <div><label style="font-size:12px;color:#6b7280">预计金额</label><input class="crm-in" id="f-amount" type="number" min="0" step="any" value="${esc(d.estimated_amount || "")}" placeholder="如 5000" /></div>
+            <input id="f-amount" type="hidden" value="${esc(d.estimated_amount || "")}" />
             <div><label style="font-size:12px;color:#6b7280">币种</label><select class="crm-in" id="f-currency">${["USD","EUR","GBP","CNY"].map((c) => `<option value="${c}" ${(d.currency || "USD") === c ? "selected" : ""}>${c}</option>`).join("")}</select></div>
             <div><label style="font-size:12px;color:#6b7280">下一步动作</label><input class="crm-in" id="f-next-action" value="${esc(d.next_action || "")}" placeholder="如：发样品 / 等客户确认规格" /></div>
             <div><label style="font-size:12px;color:#6b7280">丢单/搁置原因</label><input class="crm-in" id="f-lost-reason" value="${esc(d.lost_reason || "")}" placeholder="如：价格高 / 已有供应商 / 暂时无需求" /></div>

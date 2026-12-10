@@ -549,6 +549,7 @@ export async function onRequestGet(context) {
       ok: true,
       days,
       filter_bots: filterBots,
+      generated_at: new Date().toISOString(),
       summary: {
         pv: cleanPv,
         uv: cleanUvSet.size,
