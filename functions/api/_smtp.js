@@ -220,7 +220,8 @@ function buildMessage({ fromEmail, fromName, to, subject, body, html }) {
 }
 
 class SmtpConn {
-  constructor(socket) {
+  constructor(socket, ctx) {
+    this.ctx = ctx || null;
     this.socket = socket;
     // socket.opened/closed 的拒绝若无人处理会变成 unhandled rejection，
     // 在 Workers 里可能直接把整个请求打成无 message 的 502；先挂空 catch 兜底，
@@ -261,15 +262,21 @@ class SmtpConn {
         }
       }
       const { value, done } = await this.reader.read();
-      if (done) throw new Error("SMTP 连接被服务器关闭");
+      if (done) throw new Error("SMTP 连接被服务器关闭" + (this.ctx ? `（发件 ${this.ctx.from}，Gmail 账号 ${this.ctx.smtpUser}，多为凭据被拒后服务器断开，请检查应用专用密码）` : ""));
+      if (!value || !value.length) continue;
+      if (this.buf.length > 65536) throw new Error("SMTP 服务器应答异常（数据过长）");
       this.buf += this.decoder.decode(value, { stream: true });
     }
   }
   async cmd(line, expect) {
-    await this.writer.write(new TextEncoder().encode(line + "\r\n"));
+    try {
+      await this.writer.write(new TextEncoder().encode(line + "\r\n"));
+    } catch (e) {
+      throw new Error("SMTP 连接写入失败" + (this.ctx ? `（发件 ${this.ctx.from}）` : "") + "：" + String(e && e.message || e));
+    }
     const reply = await this.readReply();
     if (expect && !expect.includes(reply.code)) {
-      const err = new Error(smtpErrorText(reply));
+      const err = new Error(smtpErrorText(reply, this.ctx));
       err.smtpCode = reply.code;
       throw err;
     }
@@ -290,9 +297,10 @@ class SmtpConn {
   }
 }
 
-function smtpErrorText(reply) {
-  if (reply.code === 535) return "SMTP 登录失败：应用专用密码不对或已失效，请在「发信邮箱与签名」页重新填写该发件邮箱的应用专用密码";
-  if (reply.code === 550 || reply.code === 553) return `服务器拒绝发送（${reply.code}）：发件地址可能未在该 Gmail 账号里验证，或收件地址无效`;
+function smtpErrorText(reply, ctx) {
+  const who = ctx ? `（发件 ${ctx.from}，Gmail 账号 ${ctx.smtpUser}）` : "";
+  if (reply.code === 535 || reply.code === 534) return `SMTP 登录失败${who}：该 Gmail 账号的应用专用密码不对或已失效，请在「发信设置」里重新填入 ${ctx ? ctx.smtpUser : "对应 Gmail 账号"} 的应用专用密码（不要填普通登录密码）`;
+  if (reply.code === 550 || reply.code === 553) return `服务器拒绝发送（${reply.code}）${who}：发件地址可能未在该 Gmail 账号里验证为别名，或收件地址无效；请确认别名已在 ${ctx ? ctx.smtpUser : "对应 Gmail 账号"} 里验证通过`;
   if (reply.code === 421 || reply.code === 450 || reply.code === 454) return `邮件服务器暂时不可用（${reply.code}），请稍后再试`;
   return `SMTP 错误 ${reply.code}：${String(reply.text || "").slice(0, 200)}`;
 }
@@ -304,8 +312,17 @@ export async function sendViaSmtp(env, { fromEmail, fromName, to, subject, body,
   if (!headerSafe(subject) || !String(body || "").trim()) throw new Error("主题和正文不能为空");
   const cred = await getSenderCredential(env, from);
   if (!cred) {
-    throw new Error(`发件邮箱 ${from} 还没在后台配置密码，请先到「发信邮箱与签名」页一次性填好应用专用密码`);
+    throw new Error(`发件邮箱 ${from} 还没在后台配置密码，请先到「发信设置」页一次性填好应用专用密码`);
   }
+  const expected = COMPANY_SENDERS.find((c) => c.sender_email === from);
+  if (expected && normalizeEmail(cred.smtp_user) !== expected.smtp_user) {
+    throw new Error(`发件邮箱 ${from} 的后台凭据配错了 Gmail 账号：当前存的是 ${cred.smtp_user || "（空）"}，应为 ${expected.smtp_user}。请在「发信设置」里用 ${expected.smtp_user} 的应用专用密码重新保存 ${from}`);
+  }
+  if (!cred.password || cred.password.length < 8) {
+    throw new Error(`发件邮箱 ${from} 的后台密码为空或太短，请在「发信设置」里重新填入 ${cred.smtp_user} 的应用专用密码`);
+  }
+  cred.smtp_host = SMTP_HOST;
+  cred.smtp_port = SMTP_PORT;
 
   let connect;
   try {
@@ -322,10 +339,10 @@ export async function sendViaSmtp(env, { fromEmail, fromName, to, subject, body,
   } catch (e) {
     throw new Error(`连接邮件服务器 ${cred.smtp_host}:${cred.smtp_port} 失败：` + String(e && e.message || e));
   }
-  const conn = new SmtpConn(socket);
+  const conn = new SmtpConn(socket, { from, smtpUser: cred.smtp_user });
   const work = (async () => {
     let reply = await conn.readReply();
-    if (reply.code !== 220) throw new Error(smtpErrorText(reply));
+    if (reply.code !== 220) throw new Error(smtpErrorText(reply, conn.ctx));
     await conn.cmd("EHLO wildgeeseworkwear.com", [250]);
     await conn.cmd("STARTTLS", [220]);
     // 释放旧 reader/writer 锁后升级 TLS，再从新 socket 重新获取
@@ -339,7 +356,7 @@ export async function sendViaSmtp(env, { fromEmail, fromName, to, subject, body,
     await conn.cmd("DATA", [354]);
     await conn.writer.write(new TextEncoder().encode(buildMessage({ fromEmail: from, fromName, to: rcpt, subject, body, html }) + ".\r\n"));
     reply = await conn.readReply();
-    if (reply.code !== 250) throw new Error(smtpErrorText(reply));
+    if (reply.code !== 250) throw new Error(smtpErrorText(reply, conn.ctx));
     try { await conn.cmd("QUIT", [221]); } catch {}
     return { ok: true, from, to: rcpt };
   })();

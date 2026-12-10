@@ -152,7 +152,7 @@ export async function onRequestPost(context) {
     return await handleTestSend(context);
   } catch (e) {
     // 全流程兜底：任何未预期异常都返回带 message 的 JSON，绝不让前端只看到 HTTP 502
-    return jsonResponse({ ok: false, error: "send_failed", message: "测试发送失败：" + String(e && e.message || e) }, 502);
+    return jsonResponse({ ok: false, error: "send_failed", message: "测试发送失败：" + String(e && e.message || e) }, 422);
   }
 }
 
@@ -182,6 +182,6 @@ async function handleTestSend(context) {
     });
     return jsonResponse({ ok: true, from: fromEmail, to });
   } catch (e) {
-    return jsonResponse({ ok: false, error: "send_failed", message: String(e && e.message || e) }, 502);
+    return jsonResponse({ ok: false, error: "send_failed", message: String(e && e.message || e) }, 422);
   }
 }

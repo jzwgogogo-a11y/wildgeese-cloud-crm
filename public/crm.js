@@ -192,9 +192,12 @@
 
   async function apiJson(url, opts) {
     const res = await fetch(url, opts);
-    const data = await res.json().catch(() => ({}));
+    const text = await res.text().catch(() => "");
+    let data = {};
+    try { data = JSON.parse(text); } catch {}
     if (!res.ok || data.ok === false) {
-      throw new Error(data.message || data.error || `HTTP ${res.status}`);
+      const snippet = text && !data.message ? text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160) : "";
+      throw new Error(data.message || data.error || (snippet ? `HTTP ${res.status}：${snippet}` : `HTTP ${res.status}（服务器未返回具体原因，请重试；若为发信失败请检查发信设置里的应用专用密码）`));
     }
     return data;
   }

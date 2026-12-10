@@ -10,7 +10,7 @@ export async function onRequest(context) {
     if (path.startsWith("/api/")) {
       return new Response(
         JSON.stringify({ ok: false, error: "server_error", message: String(e && e.message || e) }),
-        { status: 502, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } }
+        { status: 500, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } }
       );
     }
     throw e;

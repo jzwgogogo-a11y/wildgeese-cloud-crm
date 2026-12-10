@@ -216,6 +216,6 @@ export async function onRequestPost(context) {
 
     return jsonResponse({ ok: false, error: "unknown_mode" }, 400);
   } catch (e) {
-    return jsonResponse({ ok: false, error: "discover_error", message: String(e && e.message || e) }, 502);
+    return jsonResponse({ ok: false, error: "discover_error", message: String(e && e.message || e) }, 422);
   }
 }

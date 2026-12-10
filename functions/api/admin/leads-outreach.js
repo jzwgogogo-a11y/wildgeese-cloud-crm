@@ -561,7 +561,7 @@ export async function onRequestPost(context) {
     // 全流程兜底（含查线索、ensureTrackingSchema、台账、buildTrackedHtml 等
     // 原先 try 之外的步骤）：任何异常都返回带 message 的 JSON，
     // 绝不让前端只看到无 message 的 HTTP 502。
-    return jsonResponse({ ok: false, error: "send_failed", message: "发送失败：" + String(e && e.message || e) }, 502);
+    return jsonResponse({ ok: false, error: "send_failed", message: "发送失败：" + String(e && e.message || e) }, 422);
   }
 }
 
@@ -669,7 +669,7 @@ async function handleOutreachPost(context) {
       await sendViaSmtp(env, { fromEmail: fromAddr, fromName, to: toEmail, subject, body: emailBody, html });
     } catch (e) {
       if (logId) { try { await env.DB.prepare(`DELETE FROM crm_email_logs WHERE id = ?`).bind(logId).run(); } catch {} }
-      return jsonResponse({ ok: false, error: "send_failed", message: String(e && e.message || e) }, 502);
+      return jsonResponse({ ok: false, error: "send_failed", message: String(e && e.message || e) }, 422);
     }
     // 邮件已真正发出：之后台账/状态更新失败也不能报发送失败，否则会诱发重复发送
     const prevCount = Number(lead.email_count || 0);
