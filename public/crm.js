@@ -95,7 +95,7 @@
     excludeCompetitor: false,
     openedNoReplyOnly: false,
     dueOnly: false,
-    sortBy: "quality",
+    sortBy: "priority",
     q: "",
     items: [],
     stats: {
@@ -573,7 +573,9 @@
             <td class="lead-co">
               <div class="lead-co-top">
                 <button type="button" class="lead-name" data-detail-id="${item.id}" title="查看详情">${esc(item.company)}</button>
-                <button type="button" class="crm-score-btn ${qCls}" data-score-id="${item.id}" title="点击查看 100 分制得分拆解">${esc(qPrefix)} · ${item.quality_score || 0}</button>
+                <button type="button" class="crm-score-btn ${qCls}" data-score-id="${item.id}" title="价值分：客户值多少钱。点击查看价值分+突破分拆解">价值 ${item.quality_score || 0}</button>
+                <button type="button" class="crm-score-btn ${item.breakthrough_score >= 70 ? "crm-grade-a" : item.breakthrough_score >= 50 ? "crm-grade-b" : "crm-grade-c"}" data-score-id="${item.id}" title="突破可能性：我们能不能拿下他（体量/痛点/中国供应链/决策人可达性）。点击看拆解，点公司名看详情">突破 ${item.breakthrough_score ?? "—"}</button>
+                ${item.is_double_high ? `<span class="crm-pill done" title="价值分和突破分都 ≥70，重点攻坚：优先发信、优先跟进、优先寄样品">重点攻坚</span>` : ""}
               </div>
               <div class="lead-sub">${site ? `<a href="${esc(item.website)}" target="_blank" rel="noopener">${esc(site)}</a>` : ""}${site && item.business_type ? `<i>·</i>` : ""}${item.business_type ? `<span>${esc(item.business_type)}</span>` : ""}</div>
               <div class="lead-sig">
@@ -624,7 +626,9 @@
     container.innerHTML = `
       <div class="crm-qbar">
         <span class="crm-sort-seg" aria-label="排序">
-          <button type="button" class="${crmState.sortBy === "quality" ? "on" : ""}" data-sort-by="quality" title="综合评分高的排前面">按评分</button>
+          <button type="button" class="${crmState.sortBy === "priority" ? "on" : ""}" data-sort-by="priority" title="价值分与突破分平均，两个都高的排前面（重点攻坚优先）">双高优先</button>
+          <button type="button" class="${crmState.sortBy === "breakthrough" ? "on" : ""}" data-sort-by="breakthrough" title="突破可能性高的排前面：中型体量、有痛点、接受中国供应链、够得着决策人">按突破分</button>
+          <button type="button" class="${crmState.sortBy === "quality" ? "on" : ""}" data-sort-by="quality" title="价值分高的排前面">按价值分</button>
           <button type="button" class="${crmState.sortBy === "newest" ? "on" : ""}" data-sort-by="newest" title="最近搜客查到/入库的排前面">最近查找</button>
           <button type="button" class="${crmState.sortBy === "urgent" ? "on" : ""}" data-sort-by="urgent" title="到期跟进的排前面">跟进紧急</button>
         </span>
@@ -828,6 +832,20 @@
   function openScoreModal(lead) {
     const modalRoot = document.getElementById("crm-modal-root");
     const list = Array.isArray(lead.score_breakdown) ? lead.score_breakdown : [];
+    const btList = Array.isArray(lead.breakthrough_breakdown) ? lead.breakthrough_breakdown : [];
+    const btRows = btList.map((b) => {
+      const pct = b.max > 0 ? Math.round((b.pts / b.max) * 100) : 0;
+      return `
+        <div style="margin-bottom:12px">
+          <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:600;color:#111827">
+            <span>${esc(b.dim)}</span>
+            <span>${b.pts} / ${b.max} 分</span>
+          </div>
+          <div class="crm-bar-meter"><i style="width:${pct}%"></i></div>
+          <div style="font-size:12px;color:#6b7280;margin-top:4px">${esc(b.detail)}</div>
+        </div>
+      `;
+    }).join("");
     const rows = list.map((b) => {
       const pct = b.max > 0 ? Math.round((b.pts / b.max) * 100) : 0;
       return `
@@ -847,13 +865,16 @@
         <div class="crm-modal" style="max-width:520px">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
             <div>
-              <h3 style="margin:0">线索价值评分拆解 · ${esc(lead.company)}</h3>
+              <h3 style="margin:0">价值分 + 突破分拆解 · ${esc(lead.company)}</h3>
               <div style="font-size:12px;color:#6b7280;margin-top:2px">
-                综合得分 <b>${lead.quality_score} / 100</b>（静态画像 ${lead.static_score || 0}/80 + 动态互动 ${lead.engage_score || 0}/20） · 当前 <b>${esc(lead.quality_grade)} 级</b>
+                价值分 <b>${lead.quality_score} / 100</b>（静态 ${lead.static_score || 0}/80 + 互动 ${lead.engage_score || 0}/20，${esc(lead.quality_grade)} 级） · 突破可能性 <b>${lead.breakthrough_score ?? "—"} / 100</b>${lead.is_double_high ? " · <b>重点攻坚（双高）</b>" : ""}${lead.breakthrough_estimated ? " · 突破分含估算，待核实" : ""}
               </div>
             </div>
             <button type="button" class="crm-btn" id="score-close">关闭</button>
           </div>
+          <div style="font-size:13px;font-weight:700;margin-bottom:6px">突破可能性 ${lead.breakthrough_score ?? "—"} / 100（能不能拿下他）</div>
+          <div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:14px;margin-bottom:12px">${btRows || "暂无"}</div>
+          <div style="font-size:13px;font-weight:700;margin-bottom:6px">价值分 ${lead.quality_score} / 100（客户值多少钱）</div>
           <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px">${rows}</div>
           <div style="font-size:12px;color:#6b7280;margin-top:10px;line-height:1.6">
             分级标准：<b>S 级</b> (85–100，已互动高意向) · <b>A 级</b> (65–84，优质冷线索) · <b>B 级</b> (45–64，潜力待补全) · <b>C 级</b> (&lt;45 或退信)。
@@ -890,6 +911,9 @@
       </div>`;
     const breakdownRows = (Array.isArray(lead.score_breakdown) ? lead.score_breakdown : [])
       .map((b) => row(`${esc(b.dim)}（${b.pts}/${b.max}）`, esc(b.detail), "暂无")).join("");
+    const TRI_LABEL = { yes: "是", no: "否", unknown: "未知（待核实）" };
+    const btRows = (Array.isArray(lead.breakthrough_breakdown) ? lead.breakthrough_breakdown : [])
+      .map((b) => row(`${esc(b.dim)}（${b.pts}/${b.max}）`, esc(b.detail), "暂无")).join("");
     const customsCount = Number(lead.customs_import_count_12m);
     const customsCountText = lead.customs_status === "found" ? `近12个月进口 ${customsCount} 次`
       : lead.customs_status === "none" ? "已查无记录（0 次）"
@@ -904,7 +928,7 @@
             <div>
               <h3 style="margin:0;font-size:17px">${esc(lead.company)}</h3>
               <div style="font-size:12px;color:#6b7280;margin-top:3px">
-                ${esc(LIBRARY_LABEL[lead.lead_library] || "抓取库")} · ${esc(st.text)} · ${esc(lead.quality_grade || "B")}级 综合 ${lead.quality_score || 0} 分（静态 ${lead.static_score || 0}/80 + 互动 ${lead.engage_score || 0}/20）
+                ${esc(LIBRARY_LABEL[lead.lead_library] || "抓取库")} · ${esc(st.text)} · 价值 ${lead.quality_score || 0} 分（${esc(lead.quality_grade || "B")}级） · 突破 ${lead.breakthrough_score ?? "—"} 分${lead.is_double_high ? " · <b>重点攻坚（双高）</b>" : ""}
               </div>
               <div style="font-size:12px;margin-top:3px">信息完整度 <b>${comp.percent}%</b>${comp.missing && comp.missing.length ? ` · 还缺：<span style="color:#b45309">${esc(comp.missing.join("、"))}</span>` : " · 已齐全"}</div>
             </div>
@@ -969,7 +993,15 @@
             row("搁置/丢单原因", esc(lead.lost_reason), "无"),
             row("备注", esc(lead.notes), "暂无")
           ].join(""))}
-          ${section("⑥ 评分拆解（静态 " + (lead.static_score || 0) + "/80 + 互动 " + (lead.engage_score || 0) + "/20）", breakdownRows || row("评分", "", "暂无"))}
+          ${section("⑥ 突破可能性（" + (lead.breakthrough_score ?? "—") + "/100，能不能拿下他）", [
+            row("总分判定", esc(`突破 ${lead.breakthrough_score ?? "—"} 分 · 价值 ${lead.quality_score || 0} 分` + (lead.is_double_high ? " · 重点攻坚（价值与突破都 ≥70，优先发信/跟进/寄样品）" : "") + (lead.breakthrough_estimated ? " · 含估算，证据补齐后自动重算" : ""))),
+            btRows,
+            row("现成痛点", esc(lead.pain_points), "暂无证据（起订量/补单/交期/品类缺口，查到写进编辑补录）"),
+            row("是否从中国进口", esc(TRI_LABEL[lead.imports_from_china] || "未知（待核实）")),
+            row("是否有自有工厂", esc(lead.has_own_factory === "yes" ? "有（基本不外采，突破分已大幅压低）" : lead.has_own_factory === "no" ? "无（靠外采）" : "未知（待核实）")),
+            row("突破依据备注", esc(lead.breakthrough_notes), "暂无")
+          ].join(""))}
+          ${section("⑦ 价值评分拆解（静态 " + (lead.static_score || 0) + "/80 + 互动 " + (lead.engage_score || 0) + "/20）", breakdownRows || row("评分", "", "暂无"))}
           <div style="font-size:12px;color:#6b7280;line-height:1.6">标「未查」的是还没核查、「暂无」的是查过或本就为空，点「编辑补录」可以补。静态分 ≥75 或已回复/高意向/已成交会自动进关键线索库。</div>
         </div>
       </div>
@@ -1655,6 +1687,15 @@
             </div>
             <div style="margin-top:10px"><label style="font-size:12px;color:#6b7280">上游供应商 / 合作方</label><textarea class="crm-ta" id="f-upstream" rows="2" placeholder="他的供应商、代工厂、上游合作方（查不到注明查过哪些来源）">${esc(d.upstream_partners || "")}</textarea></div>
             <div style="margin-top:10px"><label style="font-size:12px;color:#6b7280">下游客户 / 分销渠道</label><textarea class="crm-ta" id="f-downstream" rows="2" placeholder="他的客户、分销商、零售渠道、终端行业">${esc(d.downstream_customers || "")}</textarea></div>
+            <div style="margin-top:12px;font-size:13px;font-weight:700;color:#7c2d12">突破可能性信息（改完保存自动重算突破分${d.breakthrough_score != null ? "，当前 " + d.breakthrough_score + " 分" : ""}）</div>
+            <div class="crm-grid-2" style="gap:10px;margin-top:8px">
+              <div><label style="font-size:12px;color:#6b7280">是否有自有工厂（有=基本不外采，突破分大幅压低）</label>
+                <select class="crm-in" id="f-own-factory"><option value="unknown" ${(d.has_own_factory || "unknown") === "unknown" ? "selected" : ""}>未知（待核实）</option><option value="yes" ${d.has_own_factory === "yes" ? "selected" : ""}>有自有工厂</option><option value="no" ${d.has_own_factory === "no" ? "selected" : ""}>无自有工厂（靠外采）</option></select></div>
+              <div><label style="font-size:12px;color:#6b7280">是否从中国进口 / 有中国供应商</label>
+                <select class="crm-in" id="f-imports-china"><option value="unknown" ${(d.imports_from_china || "unknown") === "unknown" ? "selected" : ""}>未知（待核实）</option><option value="yes" ${d.imports_from_china === "yes" ? "selected" : ""}>是（接受中国供应链）</option><option value="no" ${d.imports_from_china === "no" ? "selected" : ""}>否（只买本地/欧洲货）</option></select></div>
+            </div>
+            <div style="margin-top:10px"><label style="font-size:12px;color:#6b7280">现成痛点（起订量卡住/小批量补单难/交期问题/品类缺口，有证据才写；核查过没有就填「未发现」）</label><textarea class="crm-ta" id="f-pain-points" rows="2" placeholder="如：现供应商 MOQ 500 件，小批量补单困难；卖反光服但缺阻燃服品类">${esc(d.pain_points || "")}</textarea></div>
+            <div style="margin-top:10px"><label style="font-size:12px;color:#6b7280">突破依据备注（体量/痛点/进口/工厂的证据来源）</label><textarea class="crm-ta" id="f-breakthrough-notes" rows="2" placeholder="如：海关来源国含 China；官网称无工厂、全部外采贴牌">${esc(d.breakthrough_notes || "")}</textarea></div>
           </div>
           <div style="margin-top:10px"><label style="font-size:12px;color:#6b7280">备注</label><textarea class="crm-ta" id="f-notes" rows="3">${esc(d.notes)}</textarea></div>
           <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px">
@@ -1716,7 +1757,11 @@
         customs_volume: document.getElementById("f-customs-volume").value.trim(),
         customs_detail: document.getElementById("f-customs-detail").value.trim(),
         upstream_partners: document.getElementById("f-upstream").value.trim(),
-        downstream_customers: document.getElementById("f-downstream").value.trim()
+        downstream_customers: document.getElementById("f-downstream").value.trim(),
+        has_own_factory: document.getElementById("f-own-factory").value,
+        imports_from_china: document.getElementById("f-imports-china").value,
+        pain_points: document.getElementById("f-pain-points").value.trim(),
+        breakthrough_notes: document.getElementById("f-breakthrough-notes").value.trim()
       };
       if (!payload.company) return toast("请填写公司名称", true);
       try {
@@ -1886,7 +1931,7 @@
     }
     const eligible = pending
       .filter((it) => (it.email || "").trim() && Number(it.quality_score || 0) >= BATCH_SEND_MIN_SCORE)
-      .sort((a, b) => Number(b.quality_score || 0) - Number(a.quality_score || 0));
+      .sort((a, b) => (Number(b.priority_score || 0) - Number(a.priority_score || 0)) || (Number(b.breakthrough_score || 0) - Number(a.breakthrough_score || 0)));
     const skipLow = pending.filter((it) => (it.email || "").trim() && Number(it.quality_score || 0) < BATCH_SEND_MIN_SCORE).length;
     const skipNoEmail = pending.filter((it) => !(it.email || "").trim()).length;
     const skipped = pending.length - eligible.length;
@@ -1919,10 +1964,10 @@
     const renderBatchSummary = () => {
       const sel = selectedLeads();
       const remain = eligible.length - sel.length;
-      const hi = sel.length ? Number(sel[0].quality_score || 0) : 0;
-      const lo = sel.length ? Number(sel[sel.length - 1].quality_score || 0) : 0;
+      const hi = sel.length ? Number(sel[0].priority_score || 0) : 0;
+      const lo = sel.length ? Number(sel[sel.length - 1].priority_score || 0) : 0;
       document.getElementById("batch-summary").innerHTML =
-        `将发送 <b>${sel.length} 家</b>（按价值分从高到低${sel.length ? `，最高 ${hi} 分、最低 ${lo} 分` : ""}）<br>` +
+        `将发送 <b>${sel.length} 家</b>（按双高优先排序：价值分与突破分平均，重点攻坚排前面${sel.length ? `，最高 ${hi} 分、最低 ${lo} 分` : ""}）<br>` +
         (remain > 0 ? `剩余待发 ${remain} 家留待下批<br>` : "") +
         `跳过 ${skipped} 家（${BATCH_SEND_MIN_SCORE} 分以下 ${skipLow} 家、无邮箱 ${skipNoEmail} 家）<br>` +
         `发件邮箱：${BATCH_SEND_FROM}，每封按客户信息个性化生成，间隔约 2.5 秒逐封发送`;

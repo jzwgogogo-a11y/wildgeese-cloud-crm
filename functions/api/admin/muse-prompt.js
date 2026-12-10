@@ -57,6 +57,17 @@ const customerTypeNote = selectedTypeGuides.length ? `
 ${selectedTypeGuides.map((t) => CUSTOMER_TYPE_GUIDE[t]).join("\n")}
 - 入库区分：每家线索的 business_type 必须写明所属客户类型（与上面各类型给的写法一致），channel_verdict 按上面对应枚举填，后台据此区分类型、评分与开发信开场；不要把这五类笼统写成分销商/终端采购。` : "";
 
+
+const breakthroughNote = `
+【突破可能性评估——每一家都要评估，与价值分是两个分】
+价值分（现有评分）回答「客户值多少钱」，突破可能性分（0–100，后端自动计算）回答「我们能不能拿下他」，两个分一起看、双高（价值≥70 且突破≥70）是重点攻坚。突破分构成：体量合适度 30 + 现成痛点 25 + 中国供应链接受度 25 + 决策人可达性 20。认证与定制匹配暂时不计入突破分，不要为此加分或写进突破依据。
+- 体量：优先中型客户（员工约 20–250 最合适）；太大的客户（员工 1000+、行业头部、供应商名单锁死型）突破分会被明显压低，搜客少找——除非有明确痛点信号（如正在扩品类、换供应商、公开招标），否则不要把名额花在巨头身上；太小（<10 人）量有限，优先级也靠后。employee_range/company_size/size_basis 必须如实填，这是体量分的主要依据。
+- 现成痛点：逐家留意起订量卡住（现供应商 MOQ 高）、小批量补单难、交期问题、品类缺口（如卖反光服缺阻燃服）等信号，有证据写进 pain_points 并注明来源；没有证据就留空，不要编造痛点，核查过确实没有写「未发现」。
+- 中国供应链接受度：核查是否已从中国进口/有中国供应商（海关来源国、官网、年报等），填 imports_from_china（yes/no/unknown）；核查是否有自有工厂，填 has_own_factory（yes/no/unknown）——有自有工厂基本不外采，突破分大幅压低，这类接近同行，证据确凿时按同行剔除规则处理；查不到填 unknown，不要猜。
+- 决策人可达性：直达老板/采购负责人邮箱最高、采购部门邮箱次之、只有泛邮箱最低——与重要决策人要求一致，尽量拿到直联。
+- breakthrough_notes 写四项评估的证据来源（体量依据、痛点来源、进口/工厂核查来源），查过哪些来源写清。
+- 战报必须汇报：本批突破分分布（≥70 / 50–69 / <50 各几家）、双高重点攻坚名单（公司+价值分+突破分）、因体量过大主动放弃或降优先级的巨头几家。`;
+
 const industryFocus = ["不限行业", "不限", "全部行业", "all"].includes(String(industry || "").trim()) ? "" : String(industry || "").trim();
 const industryLabel = industryFocus ? `不限行业（重点行业：${industryFocus}）` : "不限行业";
 const industryNote = `\n【行业不限——只要有需求都是客户】\n- 本次搜客不限制行业：凡是需要反光服/防雨服/阻燃服等劳保服装的客户都是目标，分销商、品牌商、终端采购都不限行业——建筑、物流仓储、工业制造、能源化工、市政环卫、交通运输、农业、清洁服务、设备/工装租赁服务等都算，能用到的行业很多，不要把自己框在某个行业列表里。\n- 判断标准是产品需求匹配（在卖或在用这些产品），不是行业标签：不要因为某家公司行业不在某个列表里就排除它或给它降分；评分只看产品匹配、渠道、规模、联系人等维度，行业本身不加分也不扣分。${industryFocus ? `\n- 本次另选了重点行业「${industryFocus}」：在不限行业的基础上优先挖掘这些行业，但不排除其他行业的好客户，配额不够时其他行业照常补位。` : ""}`;
@@ -105,7 +116,7 @@ return `你是 WILD GEESE（宿迁赛德宝科技有限公司，https://wildgees
 - 首封开发信发件邮箱：${senderEmail}（发件人：${senderName}；本批线索入库后，首封开发信统一从这个邮箱发出，写开发信时使用该发件身份与签名）
 
 
-${multiMarketNote}${decisionMakerNote}${customerTypeNote}${industryNote}
+${multiMarketNote}${decisionMakerNote}${customerTypeNote}${industryNote}${breakthroughNote}
 
 请不要局限于单一渠道，按以下参考配比并行挖掘的 B2B 劳保/工装买家（行业：${industryLabel}；客户类型：${customerTypes}；产品关键词：${productKeywords}）（某途径不足时自动向其他途径补位）：
 1. google（约 ${cGoogle} 家）：Google 精准语法搜 PPE Distributor / Importer / Hi-Vis Workwear / Private Label / Arbeitsschutz 官网与 Impressum，并优先用产品关键词（${productKeywords}）组合搜索${industryFocus ? `，重点行业（${industryFocus}）可作组合词优先搜、但不排除其他行业` : "，行业不限、不要只搜某一个行业"}。
@@ -200,6 +211,10 @@ Body:
 "channel_verdict": "distributor（确定渠道分销）| suspected（疑似渠道）| brand（品牌商）| end_user（终端采购）| rental_service（工装租赁服务商）| purchasing_alliance（采购联盟）| importer_wholesaler（进口批发商）| ecommerce_retailer（电商零售商）| chain_private_label（连锁零售自有品牌）| competitor（同行制造商，直接剔除不入库）",
 "channel_basis": "渠道判定依据：官网批发/经销表述、多品牌经营、分销网络/仓库、无工厂等证据逐条写明并附来源",
 "channel_confidence": "high | medium | low（判定把握程度，按证据强度如实填）",
+"has_own_factory": "yes | no | unknown（是否有自有工厂：有=基本不外采、突破分大幅压低；查不到填 unknown 不要猜）",
+"imports_from_china": "yes | no | unknown（是否已从中国进口/有中国供应商；只买本地/欧洲货填 no；查不到填 unknown）",
+"pain_points": "现成痛点证据：起订量卡住/小批量补单难/交期问题/品类缺口等，注明来源；无证据留空，核查过没有写「未发现」，严禁编造",
+"breakthrough_notes": "突破四项评估依据：体量、痛点、中国进口、自有工厂的证据与查过哪些来源",
 "legal_representative": "法人/董事总经理姓名+称谓，查不到留空并在 key_person_note 说明",
 "key_person_name": "关键负责人（采购/决策）姓名，查不到留空",
 "key_person_title": "关键负责人职位，如 Einkaufsleiter / Purchasing Manager",
@@ -223,7 +238,7 @@ Body:
 （兜底：若当前环境无法直接 POST，请直接输出完整 items JSON 数组给我，我去后台一键粘贴导入。）
 
 
-请汇报：1) 累计净新增入库数、去重跳过数、低分过滤数与平均分，并区分两库数量（入抓取库几家、自动/显式升关键线索库几家，以响应 libraryBreakdown 为准）；2) 各途径入库占比；3) 海关核查汇总（有记录/已查无记录/该国不公开各几家）与客户规模分布（大/中/小/未知各几家）；4) 关键负责人核查汇总（已找到法人/采购负责人几家、未找到几家及原因）；渠道判定汇总（确定渠道分销/品牌商/疑似渠道/终端采购/工装租赁服务商/采购联盟/进口批发商/电商零售商/连锁零售自有品牌各几家，剔除同行制造商几家及剔除理由，含国内代工同行数，以响应 filteredCompetitor 为准）；5) 本批最值得立即发信的 Top 5 A 级客户（首封开发信发件邮箱：${senderEmail}）。`;
+请汇报：1) 累计净新增入库数、去重跳过数、低分过滤数与平均分，并区分两库数量（入抓取库几家、自动/显式升关键线索库几家，以响应 libraryBreakdown 为准）；2) 各途径入库占比；3) 海关核查汇总（有记录/已查无记录/该国不公开各几家）与客户规模分布（大/中/小/未知各几家）；4) 关键负责人核查汇总（已找到法人/采购负责人几家、未找到几家及原因）；渠道判定汇总（确定渠道分销/品牌商/疑似渠道/终端采购/工装租赁服务商/采购联盟/进口批发商/电商零售商/连锁零售自有品牌各几家，剔除同行制造商几家及剔除理由，含国内代工同行数，以响应 filteredCompetitor 为准）；5) 突破可能性汇总：突破分分布（≥70 / 50–69 / <50 各几家）、双高重点攻坚名单（价值≥70 且突破≥70，公司+两分）、因体量过大放弃/降优先级的巨头几家；6) 本批最值得立即发信的 Top 5 客户（按双高优先排，价值分与突破分平均）（首封开发信发件邮箱：${senderEmail}）。`;
 }
 
 export async function onRequestPost(context) {

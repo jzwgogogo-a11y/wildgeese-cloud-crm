@@ -43,7 +43,13 @@ export const LEAD_EXTRA = [
   // 同行制造商评分封顶、不入库（搜客批次）、不自动升关键线索库
   ["crm_leads", "channel_verdict", "TEXT DEFAULT 'unknown'"],
   ["crm_leads", "channel_basis", "TEXT DEFAULT ''"],
-  ["crm_leads", "channel_confidence", "TEXT DEFAULT ''"]
+  ["crm_leads", "channel_confidence", "TEXT DEFAULT ''"],
+  // 0018: 突破可能性评分（独立于价值分，0–100；体量/痛点/中国供应链/决策人可达性四项）
+  ["crm_leads", "breakthrough_score", "INTEGER DEFAULT -1"],
+  ["crm_leads", "has_own_factory", "TEXT DEFAULT 'unknown'"],
+  ["crm_leads", "imports_from_china", "TEXT DEFAULT 'unknown'"],
+  ["crm_leads", "pain_points", "TEXT DEFAULT ''"],
+  ["crm_leads", "breakthrough_notes", "TEXT DEFAULT ''"]
 ];
 // 0014: 博客中文标题（后台列表显示用；没有中文版文章时手动填，不影响前台）
 export const POST_EXTRA = [
