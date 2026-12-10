@@ -215,7 +215,8 @@ function placeholderValues(lead, lang, settings) {
     greeting: greetingFor(lead, lang),
     warm_greeting: warmGreeting(lead, lang),
     personalized_intro: personalizedIntro(lead, lang),
-    sender_name: String((settings && settings.sender_name) || "").trim()
+    sender_name: String((settings && settings.sender_name) || "").trim(),
+    signature: buildSignature(settings)
   };
 }
 
@@ -446,9 +447,43 @@ function buildLocalizedDraft(lead, lang, stage = "intro", settings = null) {
 }
 
 
+
+// 默认模板（带占位符的可读全文）：与 buildLocalizedDraft 同一份文案，前端模板区直接展示，
+// 用户改了才算自定义；保存时与默认一致则不存自定义，发送走后端默认。
+function buildDefaultTemplate(lang, stage = "intro") {
+  const copy = DRAFT_COPY[lang] || DRAFT_COPY.en;
+  if (stage === "followup") {
+    return {
+      subject: copy.subjectFollow("{company}"),
+      body: ["{greeting}", "", "{warm_greeting}", "", copy.follow1, "", copy.follow2, "", copy.closing, "{signature}"].join("\n")
+    };
+  }
+  if (stage === "sample") {
+    return {
+      subject: copy.subjectSample("{company}"),
+      body: ["{greeting}", "", "{warm_greeting}", "", copy.sample1("{products}", "{company}"), "", copy.catalog, "", copy.factory, "", copy.sample2, "", copy.closing, "{signature}"].join("\n")
+    };
+  }
+  return {
+    subject: copy.subjectIntro("{company}"),
+    body: ["{greeting}", "", "{warm_greeting}", "", "{personalized_intro}", "", copy.catalog, "", copy.factory, "", copy.cta, "", copy.closing, "{signature}"].join("\n")
+  };
+}
+
+function allDefaultTemplates() {
+  const out = {};
+  for (const lang of Object.keys(DRAFT_COPY)) {
+    for (const stage of ["intro", "followup", "sample"]) out[stage + "_" + lang] = buildDefaultTemplate(lang, stage);
+  }
+  return out;
+}
+
 export async function onRequestGet(context) {
   const { request, env } = context;
   const url = new URL(request.url);
+  if (url.searchParams.get("default_templates")) {
+    return jsonResponse({ ok: true, defaultTemplates: allDefaultTemplates() });
+  }
   const leadId = Number(url.searchParams.get("leadId"));
   const userId = (context.data && context.data.user && context.data.user.id) || "jiangziwen";
   const userSettings = await getUserMailSettings(env, userId);
