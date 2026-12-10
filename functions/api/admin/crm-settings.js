@@ -28,7 +28,7 @@ export function normalizeSenderEmail(email) {
 const DEFAULTS = {
   sender_email: "sales@mail.wildgeeseworkwear.com",
   sender_name: "Wild Geese Workwear",
-  whatsapp: "+86 18552709488",
+  whatsapp: "+86 185 5270 9488",
   phone: "+86 15050511528"
 };
 

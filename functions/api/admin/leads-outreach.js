@@ -82,6 +82,12 @@ function guardForeignDraft(draft, lang) {
   return { ...draft, subject: guardForeignText(draft.subject, lang), body: guardForeignText(draft.body, lang) };
 }
 
+// 落款 WhatsApp 固定号码（2026-12-10 用户指定）：不随存量设置漂移，
+// 所有语言/场景、默认模板与自定义模板、预览与实际发送统一带此号码。
+const SIGNATURE_WHATSAPP = "+86 185 5270 9488";
+const SIGNATURE_WHATSAPP_DIGITS = "18552709488";
+const SIGNATURE_WEBSITE = "https://wildgeeseworkwear.com";
+
 function buildSignature(settings, lang = "en") {
   const rawName = String((settings && settings.sender_name) || "").trim();
   // 定稿落款：蒋子文 · WILD GEESE。存量签名若是公司名/含中文公司名，一律归一到定稿；
@@ -92,14 +98,34 @@ function buildSignature(settings, lang = "en") {
     const cleaned = lang === "zh" ? rawName : stripCJK(rawName);
     name = cleaned ? `${cleaned} · WILD GEESE` : "蒋子文 · WILD GEESE";
   }
-  const wa = (settings && settings.whatsapp) || "+86 18552709488";
   const phone = (settings && settings.phone) || "";
   const contactLine = [
-    "https://wildgeeseworkwear.com",
-    wa ? `WhatsApp: ${wa}` : "",
-    phone && phone !== wa ? `Tel: ${phone}` : ""
+    SIGNATURE_WEBSITE,
+    `WhatsApp: ${SIGNATURE_WHATSAPP}`,
+    phone && phone.replace(/\D/g, "") !== SIGNATURE_WHATSAPP_DIGITS ? `Tel: ${phone}` : ""
   ].filter(Boolean).join(" | ");
   return `${name}\n${contactLine}`;
+}
+
+// 落款兜底：自定义模板可能没写 {signature}、手写了旧落款（如只有
+// 「Wild Geese Workwear + 官网」），或发送前被手动编辑删掉联系方式。
+// 生成草稿与实际发送前统一检查，缺哪项补哪项（蒋子文 · WILD GEESE /
+// 官网 / WhatsApp），已有则不重复添加。
+function ensureSignature(body) {
+  const text = String(body || "").trimEnd();
+  const digits = text.replace(/\D/g, "");
+  const hasName = text.includes("蒋子文");
+  const hasWebsite = /wildgeeseworkwear\.com/i.test(text);
+  const hasWhatsApp = digits.includes(SIGNATURE_WHATSAPP_DIGITS);
+  if (hasName && hasWebsite && hasWhatsApp) return text;
+  const lines = [];
+  if (!hasName) lines.push("蒋子文 · WILD GEESE");
+  const contact = [
+    hasWebsite ? "" : SIGNATURE_WEBSITE,
+    hasWhatsApp ? "" : `WhatsApp: ${SIGNATURE_WHATSAPP}`
+  ].filter(Boolean).join(" | ");
+  if (contact) lines.push(contact);
+  return text ? `${text}\n${lines.join("\n")}` : lines.join("\n");
 }
 
 function greetingFor(lead, lang) {
@@ -848,6 +874,9 @@ async function handleOutreachPost(context) {
       const values = placeholderValues(lead, lang, userSettings);
       draft = guardForeignDraft({ ...draft, subject: tpl.subject ? fillTemplate(tpl.subject, values) : draft.subject, body: tpl.body ? fillTemplate(tpl.body, values) : draft.body, customTemplate: true }, lang);
     }
+    // 预览（写开发信弹窗/模板预览）与批量发送共用此 draft 生成路径：
+    // 落款兜底保证两处看到的、发出的都带蒋子文 · WILD GEESE + 官网 + WhatsApp。
+    draft = { ...draft, body: ensureSignature(draft.body), zhBody: ensureSignature(draft.zhBody || "") };
     return jsonResponse({ ok: true, draft, to: lead.email || "", fromEmail: "sales@mail.wildgeeseworkwear.com" });
   }
 
@@ -887,7 +916,9 @@ async function handleOutreachPost(context) {
     const toEmail = String(body.to || lead.email || "").trim().toLowerCase();
     // 发送前最后一道兜底：非中文信主题/正文剔除一切中文（签名人名蒋子文除外）
     const subject = guardForeignText(String(body.subject || "").trim(), lang).slice(0, 200);
-    const emailBody = guardForeignText(String(body.body || "").trim(), lang).slice(0, 8000);
+    // 实际发送前再兜底一次落款：即使前端传来的是旧草稿/手动编辑删掉联系方式，
+    // 发出的信也必带蒋子文 · WILD GEESE + 官网 + WhatsApp。
+    const emailBody = ensureSignature(guardForeignText(String(body.body || "").trim(), lang)).slice(0, 8000);
     const fromAddr = normalizeEmail(body.fromEmail || "sales@mail.wildgeeseworkwear.com");
     if (!toEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) {
       return jsonResponse({ ok: false, error: "invalid_to_email", message: "收件邮箱格式不正确" }, 400);
