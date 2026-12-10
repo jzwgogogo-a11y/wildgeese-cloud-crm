@@ -5,8 +5,85 @@ import { ensureColumns } from "../_schema.js";
 import { sendViaSmtp, listSenderAccounts, normalizeEmail } from "../_smtp.js";
 import { ensureTrackingSchema, newTrackToken, buildTrackedHtml } from "../_email_tracking.js";
 
-function buildSignature(settings) {
-  const name = (settings && settings.sender_name) || "WILD GEESE Workwear";
+// ---- 外语信防中文混入 ----
+// 线索的 business_type / product_tags / notes 等内部字段是中文记录（搜客入库口径），
+// 绝不能原样填进外语开发信。规则：非中文信里，描述类字段含中文就整段降级为
+// 对应语言的通用表述（客户类型/产品大类本地化标签），名称类字段剔除中文后
+// 保留拉丁部分、无可保留内容则用通用称呼；签名人名「蒋子文」例外保留。
+// 最后还有一道全文兜底清洗（主题+正文），自定义模板也一样。
+const CJK_RE = /[㐀-䶿一-鿿豈-﫿]/;
+const hasCJK = (v) => CJK_RE.test(String(v || ""));
+
+function cleanupForeignText(text) {
+  return String(text || "")
+    .split("\n")
+    .map((line) => line
+      .replace(/\(\s*\)/g, "")
+      .replace(/\s+([,.;:!?])/g, "$1")
+      .replace(/([,;])\s*([,.;:])/g, "$2")
+      .replace(/[ \t]{2,}/g, " ")
+      .replace(/^[\s,;·|/-]+|[\s,;·|/-]+$/g, "")
+      .trimEnd())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+// 剔除中文字符与中文标点；签名人名「蒋子文」保留。
+function stripCJK(text) {
+  const KEEP = "\uE000KEEPNAME\uE001";
+  const protectedText = String(text || "").split("蒋子文").join(KEEP);
+  const stripped = protectedText.replace(/[㐀-䶿一-鿿豈-﫿　-〿＀-￯]/g, " ");
+  return cleanupForeignText(stripped.split(KEEP).join("蒋子文"));
+}
+
+// 名称类（公司名/联系人/负责人）：剔中文后保留拉丁部分，不够成词则用 fallback。
+function safeName(value, lang, fallback = "") {
+  const v = String(value || "").trim();
+  if (lang === "zh" || !hasCJK(v)) return v;
+  const cleaned = stripCJK(v);
+  return /[A-Za-zÀ-ɏ]{2,}/.test(cleaned) || cleaned.includes("蒋子文") ? cleaned : fallback;
+}
+
+// 描述类（业务类型/产品标签/备注/下一步动作）：含中文整段降级，不拼残句。
+function safeDescriptive(value, lang, fallback = "") {
+  const v = String(value || "").trim();
+  if (lang === "zh" || !hasCJK(v)) return v;
+  return fallback;
+}
+
+const YOUR_COMPANY = { en: "your company", de: "Ihr Unternehmen", fr: "votre entreprise", es: "su empresa", pt: "sua empresa", ru: "ваша компания", ar: "شركتكم", zh: "贵司" };
+const YOUR_TEAM = { en: "your team", de: "Ihr Team", fr: "votre équipe", es: "su equipo", pt: "sua equipe", ru: "ваша команда", ar: "فريقكم", zh: "贵司团队" };
+
+// 中文职位 -> 对应语言职位；认不出则留空，绝不把中文职位填进外语信。
+const TITLE_ZH_MAP = [
+  [/采购|供应链/, { en: "Purchasing Manager", de: "Einkaufsleiter", fr: "responsable des achats", es: "gerente de compras", pt: "gerente de compras", ru: "менеджер по закупкам", ar: "مدير المشتريات" }],
+  [/总经理|董事总经理|老板|创始人|法人/, { en: "Managing Director", de: "Geschäftsführer", fr: "directeur général", es: "director general", pt: "diretor-geral", ru: "генеральный директор", ar: "المدير العام" }],
+  [/销售/, { en: "Sales Manager", de: "Vertriebsleiter", fr: "responsable des ventes", es: "gerente de ventas", pt: "gerente de vendas", ru: "менеджер по продажам", ar: "مدير المبيعات" }],
+  [/董事/, { en: "Director", de: "Direktor", fr: "directeur", es: "director", pt: "diretor", ru: "директор", ar: "مدير" }],
+  [/经理|主管|负责人/, { en: "Manager", de: "Manager", fr: "responsable", es: "gerente", pt: "gerente", ru: "менеджер", ar: "مدير" }]
+];
+function localizedTitle(value, lang) {
+  const v = String(value || "").trim();
+  if (lang === "zh" || !hasCJK(v)) return v;
+  for (const [re, labels] of TITLE_ZH_MAP) if (re.test(v)) return labels[lang] || labels.en;
+  return "";
+}
+
+// 全文兜底：非中文信主题/正文若仍有中文（自定义模板手写中文、原始字段漏网），
+// 一律剔除（签名人名除外）并清理残留标点。
+function guardForeignText(text, lang) {
+  if (lang === "zh" || !hasCJK(text)) return String(text || "");
+  return stripCJK(text);
+}
+function guardForeignDraft(draft, lang) {
+  if (lang === "zh") return draft;
+  return { ...draft, subject: guardForeignText(draft.subject, lang), body: guardForeignText(draft.body, lang) };
+}
+
+function buildSignature(settings, lang = "en") {
+  const rawName = (settings && settings.sender_name) || "WILD GEESE Workwear";
+  const name = (lang === "zh" ? String(rawName).trim() : stripCJK(rawName)) || "WILD GEESE Workwear";
   const wa = (settings && settings.whatsapp) || "+86 18552709488";
   const phone = (settings && settings.phone) || "";
   const contactLine = [
@@ -18,8 +95,11 @@ function buildSignature(settings) {
 }
 
 function greetingFor(lead, lang) {
-  const contact = String(lead.contact || "").trim();
-  const company = String(lead.company || "your team").trim();
+  const contact = safeName(lead.contact, lang, "");
+  const company = safeName(lead.company, lang, "");
+  if (!contact && !company) {
+    return { en: "Hi there,", de: "Hallo zusammen,", fr: "Bonjour,", es: "Hola,", pt: "Olá,", ru: "Здравствуйте!", ar: "مرحباً،", zh: "您好：" }[lang] || "Hi there,";
+  }
   const parts = contact.split(/\s+/).filter(Boolean);
   const first = parts[0] || "";
   const last = parts.length > 1 ? parts[parts.length - 1] : first;
@@ -30,7 +110,7 @@ function greetingFor(lead, lang) {
   if (lang === "pt") return first ? `Olá ${first},` : `Olá equipe da ${company},`;
   if (lang === "ru") return first ? `Здравствуйте, ${first}!` : `Здравствуйте, команда ${company}!`;
   if (lang === "ar") return first ? `مرحباً ${first}،` : `مرحباً فريق ${company}،`;
-  if (lang === "zh") return first ? `您好 ${contact}：` : `您好 ${company} 团队：`;
+  if (lang === "zh") return first ? `您好 ${contact}：` : `您好 ${company || "贵司"} 团队：`;
   return first ? `Hi ${first},` : `Hi ${company} Team,`;
 }
 
@@ -113,11 +193,18 @@ function localizedProducts(lead, lang) {
   return list.slice(0, -1).join(lang === "zh" ? "、" : ", ") + join + list[list.length - 1];
 }
 
+const ZH_COUNTRY_TO_EN = { 德国: "Germany", 法国: "France", 西班牙: "Spain", 意大利: "Italy", 荷兰: "Netherlands", 奥地利: "Austria", 瑞士: "Switzerland", 波兰: "Poland", 比利时: "Belgium", 瑞典: "Sweden", 英国: "United Kingdom", 美国: "United States", 加拿大: "Canada", 澳大利亚: "Australia", 阿联酋: "UAE", 卡塔尔: "Qatar", 沙特: "Saudi Arabia", 沙特阿拉伯: "Saudi Arabia", 菲律宾: "Philippines", 新加坡: "Singapore", 马来西亚: "Malaysia", 印度尼西亚: "Indonesia", 泰国: "Thailand", 越南: "Vietnam", 日本: "Japan", 韩国: "South Korea", 俄罗斯: "Russia", 葡萄牙: "Portugal", 墨西哥: "Mexico", 巴西: "Brazil", 阿曼: "Oman", 科威特: "Kuwait", 中国: "China" };
 function localizedCountry(lead, lang) {
   const raw = String(lead.country || "").trim();
   if (!raw) return "";
   const map = COUNTRY_NAMES[lang] || {};
-  return map[raw] || raw;
+  if (map[raw]) return map[raw];
+  if (hasCJK(raw)) {
+    const en = ZH_COUNTRY_TO_EN[raw];
+    if (!en) return lang === "zh" ? raw : "";
+    return lang === "zh" ? raw : (map[en] || en);
+  }
+  return raw;
 }
 
 function countryClause(lead, lang) {
@@ -227,7 +314,7 @@ function personalizedIntro(lead, lang) {
   const type = classifyCustomerType(lead);
   const tpl = (INTRO_TEMPLATES[lang] || INTRO_TEMPLATES.en)[type];
   return tpl
-    .replaceAll("{company}", String(lead.company || "").trim() || (lang === "zh" ? "贵司" : "your company"))
+    .replaceAll("{company}", safeName(lead.company, lang, YOUR_COMPANY[lang] || YOUR_COMPANY.en))
     .replaceAll("{products}", localizedProducts(lead, lang))
     .replaceAll("{country}", countryClause(lead, lang));
 }
@@ -241,28 +328,31 @@ function websiteHost(lead) {
 
 function placeholderValues(lead, lang, settings) {
   const type = classifyCustomerType(lead);
+  const typeLabel = (CUSTOMER_TYPE_LABEL[lang] || CUSTOMER_TYPE_LABEL.en)[type];
+  const products = localizedProducts(lead, lang);
   return {
-    company: String(lead.company || "").trim(),
-    contact: String(lead.contact || "").trim(),
-    contact_title: String(lead.contact_title || "").trim(),
+    company: safeName(lead.company, lang, YOUR_COMPANY[lang] || YOUR_COMPANY.en),
+    contact: safeName(lead.contact, lang, ""),
+    contact_title: localizedTitle(lead.contact_title, lang),
     country: localizedCountry(lead, lang),
-    customer_type: (CUSTOMER_TYPE_LABEL[lang] || CUSTOMER_TYPE_LABEL.en)[type],
-    business_type: String(lead.business_type || "").trim(),
-    products: localizedProducts(lead, lang),
-    product_tags: String(lead.product_tags || "").trim(),
+    customer_type: typeLabel,
+    // business_type/product_tags/notes 是中文内部记录：外语信降级为本地化类型/产品表述或留空
+    business_type: safeDescriptive(lead.business_type, lang, typeLabel),
+    products,
+    product_tags: safeDescriptive(lead.product_tags, lang, products),
     website: websiteHost(lead),
-    source: String(lead.muse_channel || lead.source || "").trim(),
-    channel: String(lead.muse_channel || lead.source || "").trim(),
-    notes: String(lead.notes || "").replace(/\s+/g, " ").trim().slice(0, 300),
-    owner: String(lead.owner || "").trim(),
+    source: safeName(lead.muse_channel || lead.source, lang, ""),
+    channel: safeName(lead.muse_channel || lead.source, lang, ""),
+    notes: safeDescriptive(String(lead.notes || "").replace(/\s+/g, " ").trim().slice(0, 300), lang, ""),
+    owner: safeName(lead.owner, lang, ""),
     email: String(lead.email || "").trim(),
-    grade: String(lead.quality_grade || "").trim(),
-    next_action: String(lead.next_action || "").trim(),
+    grade: safeName(lead.quality_grade, lang, ""),
+    next_action: safeDescriptive(lead.next_action, lang, ""),
     greeting: greetingFor(lead, lang),
     warm_greeting: warmGreeting(lead, lang),
     personalized_intro: personalizedIntro(lead, lang),
-    sender_name: String((settings && settings.sender_name) || "").trim(),
-    signature: buildSignature(settings)
+    sender_name: lang === "zh" ? String((settings && settings.sender_name) || "").trim() : stripCJK((settings && settings.sender_name) || ""),
+    signature: buildSignature(settings, lang)
   };
 }
 
@@ -447,8 +537,10 @@ const DRAFT_COPY = {
 };
 
 function buildLocalizedDraft(lead, lang, stage = "intro", settings = null) {
-  const SIGNATURE = buildSignature(settings);
-  const company = String(lead.company || "your company").trim();
+  const SIGNATURE = buildSignature(settings, lang);
+  const ZH_SIGNATURE = buildSignature(settings, "zh");
+  const company = safeName(lead.company, lang, YOUR_COMPANY[lang] || YOUR_COMPANY.en);
+  const zhCompany = String(lead.company || "贵司").trim();
   const greet = greetingFor(lead, lang);
   const warm = warmGreeting(lead, lang);
   const copy = DRAFT_COPY[lang] || DRAFT_COPY.en;
@@ -462,34 +554,34 @@ function buildLocalizedDraft(lead, lang, stage = "intro", settings = null) {
     zhCopy.catalog, "",
     zhCopy.factory, "",
     zhCopy.cta, "",
-    zhCopy.closing, SIGNATURE
+    zhCopy.closing, ZH_SIGNATURE
   ].join("\n");
-  const zh = { subject: zhCopy.subjectIntro(company), body: zhBody };
+  const zh = { subject: zhCopy.subjectIntro(zhCompany), body: zhBody };
 
   if (stage === "followup") {
-    return {
+    return guardForeignDraft({
       lang, stage,
       subject: copy.subjectFollow(company),
       body: [greet, "", warm, "", copy.follow1, "", copy.follow2, "", copy.closing, SIGNATURE].join("\n"),
-      zhSubject: zhCopy.subjectFollow(company),
-      zhBody: [greetingFor(lead, "zh"), "", warmGreeting(lead, "zh"), "", zhCopy.follow1, "", zhCopy.follow2, "", zhCopy.closing, SIGNATURE].join("\n")
-    };
+      zhSubject: zhCopy.subjectFollow(zhCompany),
+      zhBody: [greetingFor(lead, "zh"), "", warmGreeting(lead, "zh"), "", zhCopy.follow1, "", zhCopy.follow2, "", zhCopy.closing, ZH_SIGNATURE].join("\n")
+    }, lang);
   }
   if (stage === "sample") {
-    return {
+    return guardForeignDraft({
       lang, stage,
       subject: copy.subjectSample(company),
       body: [greet, "", warm, "", copy.sample1(products, company), "", copy.catalog, "", copy.factory, "", copy.sample2, "", copy.closing, SIGNATURE].join("\n"),
-      zhSubject: zhCopy.subjectSample(company),
-      zhBody: [greetingFor(lead, "zh"), "", warmGreeting(lead, "zh"), "", zhCopy.sample1(localizedProducts(lead, "zh"), company), "", zhCopy.catalog, "", zhCopy.factory, "", zhCopy.sample2, "", zhCopy.closing, SIGNATURE].join("\n")
-    };
+      zhSubject: zhCopy.subjectSample(zhCompany),
+      zhBody: [greetingFor(lead, "zh"), "", warmGreeting(lead, "zh"), "", zhCopy.sample1(localizedProducts(lead, "zh"), zhCompany), "", zhCopy.catalog, "", zhCopy.factory, "", zhCopy.sample2, "", zhCopy.closing, ZH_SIGNATURE].join("\n")
+    }, lang);
   }
-  return {
+  return guardForeignDraft({
     lang, stage: "intro",
     subject: copy.subjectIntro(company),
     body: [greet, "", warm, "", personalizedIntro(lead, lang), "", copy.catalog, "", copy.factory, "", copy.cta, "", copy.closing, SIGNATURE].join("\n"),
     zhSubject: zh.subject, zhBody: zh.body
-  };
+  }, lang);
 }
 
 
@@ -601,7 +693,7 @@ async function handleOutreachPost(context) {
     const tpl = override || (userSettings.templates && userSettings.templates[stage + "_" + lang]);
     if (tpl && (tpl.subject || tpl.body)) {
       const values = placeholderValues(lead, lang, userSettings);
-      draft = { ...draft, subject: tpl.subject ? fillTemplate(tpl.subject, values) : draft.subject, body: tpl.body ? fillTemplate(tpl.body, values) : draft.body, customTemplate: true };
+      draft = guardForeignDraft({ ...draft, subject: tpl.subject ? fillTemplate(tpl.subject, values) : draft.subject, body: tpl.body ? fillTemplate(tpl.body, values) : draft.body, customTemplate: true }, lang);
     }
     return jsonResponse({ ok: true, draft, to: lead.email || "", fromEmail: "sales@mail.wildgeeseworkwear.com" });
   }
@@ -640,8 +732,9 @@ async function handleOutreachPost(context) {
     // 后台直接发送：用管理员一次性配好的公司发件邮箱由服务端发出，
     // 员工不用再去 Gmail 配别名。成功后才记台账并更新线索状态，失败不改状态。
     const toEmail = String(body.to || lead.email || "").trim().toLowerCase();
-    const subject = String(body.subject || "").trim().slice(0, 200);
-    const emailBody = String(body.body || "").trim().slice(0, 8000);
+    // 发送前最后一道兜底：非中文信主题/正文剔除一切中文（签名人名蒋子文除外）
+    const subject = guardForeignText(String(body.subject || "").trim(), lang).slice(0, 200);
+    const emailBody = guardForeignText(String(body.body || "").trim(), lang).slice(0, 8000);
     const fromAddr = normalizeEmail(body.fromEmail || "sales@mail.wildgeeseworkwear.com");
     if (!toEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) {
       return jsonResponse({ ok: false, error: "invalid_to_email", message: "收件邮箱格式不正确" }, 400);
