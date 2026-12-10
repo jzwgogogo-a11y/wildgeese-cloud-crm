@@ -388,7 +388,8 @@ function placeholderValues(lead, lang, settings) {
     opening_line: openingLine(lead, lang),
     observation: observationLine(lead, lang),
     factory_intro: (INTRO_COPY[lang] || INTRO_COPY.en).factory,
-    quote_cta: (INTRO_COPY[lang] || INTRO_COPY.en).cta,
+    quote_cta: quoteCtaFor(lead, lang),
+    followup_cta: follow2For(lead, lang),
     closing_line: (INTRO_COPY[lang] || INTRO_COPY.en).closing,
     warm_greeting: warmGreeting(lead, lang),
     personalized_intro: personalizedIntro(lead, lang),
@@ -795,49 +796,89 @@ const INTRO_COPY = {
   en: {
     subject: "{first_name}, quick question on {short_product}",
     factory: "We're WILD GEESE, a source factory in Jiangsu specialising in professional safety workwear — a wide range of styles, including multifunctional protective clothing, with OEM/ODM and custom sampling supported.",
-    cta: "Whenever it suits you, feel free to send over the styles you have in mind — I'd be glad to put together a quote for you.",
+    ctas: [
+      "Whenever it suits you, send me the styles you'd like made and I'll get back to you quickly with a quote and lead time.",
+      "If there are styles you're looking at, feel free to send them over — I'll work out a price for you, just for reference.",
+      "Send me any styles you need made, anytime — I'll give you a fair, honest price, no pressure at all.",
+      "Send over the styles you have on hand and I'll quote them for you to compare — whether it works for you is entirely your call."
+    ],
     closing: "Best,"
   },
   de: {
     subject: "{first_name}, kurze Frage: {short_product}",
     factory: "Wir sind WILD GEESE, eine Herstellerfabrik in Jiangsu, spezialisiert auf professionelle Arbeitsschutzkleidung – viele Styles, darunter multifunktionale Schutzkleidung, mit OEM/ODM und individueller Musterfertigung.",
-    cta: "Wann immer es Ihnen passt, senden Sie mir gern die Styles, die Sie im Sinn haben – ich erstelle Ihnen mit Freude ein Angebot.",
+    ctas: [
+      "Wann immer es Ihnen passt, senden Sie mir die gewünschten Styles – ich melde mich umgehend mit Angebot und Lieferzeit.",
+      "Wenn Sie gerade bestimmte Styles im Blick haben, senden Sie sie mir gern zu – ich rechne Ihnen einen Preis aus, einfach als Referenz.",
+      "Senden Sie mir jederzeit die Styles, die Sie fertigen lassen möchten – ich mache Ihnen einen fairen Preis, ganz ohne Druck.",
+      "Senden Sie mir die Styles zu, die Sie gerade auf dem Tisch haben – ich erstelle ein Angebot zum Vergleichen, ob es passt, entscheiden allein Sie."
+    ],
     closing: "Beste Grüße"
   },
   fr: {
     subject: "{first_name}, petite question sur {short_product}",
     factory: "Nous sommes WILD GEESE, une usine source dans le Jiangsu, spécialisée dans les vêtements de sécurité professionnels — un large choix de modèles, dont des vêtements de protection multifonctions, avec OEM/ODM et échantillonnage sur mesure.",
-    cta: "Quand cela vous convient, envoyez-moi les modèles que vous avez en tête — je serai ravi de vous préparer un devis.",
+    ctas: [
+      "Quand cela vous convient, envoyez-moi les modèles que vous souhaitez faire fabriquer et je reviendrai vite vers vous avec un devis et un délai.",
+      "Si vous avez des modèles en tête, envoyez-les-moi — je vous calculerai un prix, juste à titre de référence.",
+      "Envoyez-moi à tout moment les modèles à fabriquer : je vous proposerai un prix juste, sans aucune pression.",
+      "Envoyez-moi les modèles que vous avez sous la main, je vous ferai un devis à comparer — à vous de décider si cela vous convient."
+    ],
     closing: "Bien cordialement,"
   },
   es: {
     subject: "{first_name}, una pregunta breve sobre {short_product}",
     factory: "Somos WILD GEESE, una fábrica de origen en Jiangsu especializada en ropa de seguridad profesional: una amplia variedad de modelos, incluida ropa de protección multifuncional, con OEM/ODM y muestras personalizadas.",
-    cta: "Cuando le venga bien, envíeme los modelos que tenga en mente: con gusto le preparo una cotización.",
+    ctas: [
+      "Cuando le venga bien, envíeme los modelos que quiera fabricar y le respondo enseguida con cotización y plazo de entrega.",
+      "Si tiene modelos en mente, envíemelos y le calculo un precio, solo como referencia.",
+      "Envíeme en cualquier momento los modelos que necesite fabricar: le daré un precio justo, sin ningún compromiso.",
+      "Envíeme los modelos que tenga entre manos y le preparo una cotización para comparar; si le conviene o no, lo decide usted."
+    ],
     closing: "Un cordial saludo,"
   },
   pt: {
     subject: "{first_name}, uma pergunta rápida sobre {short_product}",
     factory: "Somos a WILD GEESE, uma fábrica de origem em Jiangsu especializada em vestuário de segurança profissional — ampla variedade de modelos, incluindo vestuário de proteção multifuncional, com OEM/ODM e amostras personalizadas.",
-    cta: "Quando for conveniente, envie-me os modelos que tiver em mente — terei prazer em preparar um orçamento para você.",
+    ctas: [
+      "Quando for conveniente, envie-me os modelos que quer produzir e respondo rapidamente com orçamento e prazo.",
+      "Se tiver modelos em mente, envie-os para mim — calculo um preço para você, só como referência.",
+      "Envie-me a qualquer momento os modelos que precisa produzir: faço um preço justo, sem nenhuma pressão.",
+      "Envie os modelos que tiver em mãos e preparo um orçamento para você comparar — se vale a pena, quem decide é você."
+    ],
     closing: "Atenciosamente,"
   },
   ru: {
     subject: "{first_name}, короткий вопрос: {short_product}",
     factory: "Мы — WILD GEESE, фабрика-производитель в Цзянсу, специализируемся на профессиональной защитной спецодежде: широкий выбор моделей, включая многофункциональную защитную одежду, OEM/ODM и изготовление образцов по вашим требованиям.",
-    cta: "Когда вам будет удобно, пришлите модели, которые вы имеете в виду, — с радостью подготовлю для вас коммерческое предложение.",
+    ctas: [
+      "Когда вам будет удобно, пришлите модели, которые хотите изготовить, — быстро отвечу с ценой и сроком производства.",
+      "Если у вас есть модели на примете, пришлите их мне — посчитаю цену, просто для ориентира.",
+      "Присылайте в любое время модели, которые нужно изготовить: предложу честную цену, без всякого давления.",
+      "Пришлите модели, которые у вас сейчас на руках, — подготовлю предложение для сравнения, а подходит оно вам или нет, решать только вам."
+    ],
     closing: "С уважением,"
   },
   ar: {
     subject: "{first_name}، سؤال سريع عن {short_product}",
     factory: "نحن WILD GEESE، مصنع مصدر في جيانغسو متخصص في ملابس السلامة المهنية — تشكيلة واسعة من الموديلات، بما فيها ملابس حماية متعددة الوظائف، مع دعم OEM/ODM والعينات المخصصة.",
-    cta: "في الوقت المناسب لكم، أرسلوا لي الموديلات التي تفكرون فيها — ويسعدني أن أجهز لكم عرض سعر.",
+    ctas: [
+      "في الوقت المناسب لكم، أرسلوا لي الموديلات التي تودون تصنيعها وسأرد عليكم سريعاً بعرض سعر وموعد تسليم.",
+      "إذا كانت لديكم موديلات تنظرون فيها، أرسلوها لي وسأحسب لكم سعراً، لمجرد الاطلاع والمقارنة.",
+      "أرسلوا لي في أي وقت الموديلات التي تحتاجون تصنيعها، وسأعطيكم سعراً عادلاً دون أي ضغط.",
+      "أرسلوا الموديلات الموجودة لديكم حالياً وسأجهز لكم عرض سعر للمقارنة، ويبقى قرار المناسبة لكم وحدكم."
+    ],
     closing: "مع أطيب التحيات،"
   },
   zh: {
     subject: "{first_name}，关于{short_product}有个小问题",
     factory: "我们是 WILD GEESE（大雁），一家位于江苏的源头工厂，专业生产安全工作服——多款式、多功能防护服，支持 OEM/ODM，定制打样。",
-    cta: "你方便的时候，把想做的款式发给我就好——我很乐意给你报个价。",
+    ctas: [
+      "你方便的时候，把想做的款式发给我，我尽快给你报价和交期。",
+      "如果有正在看的款式，发给我看看，我帮你算个价，参考一下也好。",
+      "有需要做的款式随时发我，我给你报个实在价，不用有压力。",
+      "把你手头要做的款式发过来，我报价给你对比一下，合不合适你说了算。"
+    ],
     closing: "此致"
   }
 };
@@ -845,9 +886,48 @@ const INTRO_COPY = {
 // 样品场景保留样品说法（sample1/sample2 不动）。
 for (const lang of Object.keys(DRAFT_COPY)) {
   DRAFT_COPY[lang].factory = INTRO_COPY[lang].factory;
-  DRAFT_COPY[lang].cta = INTRO_COPY[lang].cta;
+  DRAFT_COPY[lang].cta = INTRO_COPY[lang].ctas[0];
 }
-const FOLLOW2_COPY = {
+// ---- 结尾 CTA 四种说法轮换（2026-12-10 用户确认四种都可用）----
+// 按线索稳定哈希取模：同一客户预览/发送/中文对照永远同一版，不同客户分散四版，
+// 避免每封结尾一模一样。首封与跟进共用同一版号，样品场景不变。
+function ctaVariantIndex(lead) {
+  const key = String((lead && (lead.id != null ? lead.id : "")) || (lead && lead.email) || (lead && lead.company) || "wildgeese");
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0) % 4;
+}
+function quoteCtaFor(lead, lang) {
+  const copy = INTRO_COPY[lang] || INTRO_COPY.en;
+  return copy.ctas[ctaVariantIndex(lead)];
+}
+const FOLLOW2_FRAME = {
+  en: ["If safety workwear is on your list this season, I'd love to help.", "And if the timing isn't right, no worries at all."],
+  de: ["Falls Arbeitsschutzkleidung bei Ihnen in dieser Saison ein Thema ist, helfe ich gern weiter.", "Und wenn der Zeitpunkt gerade nicht passt, ist das auch völlig in Ordnung."],
+  fr: ["Si les vêtements de sécurité sont au programme cette saison, je serai ravi de vous aider.", "Et si ce n'est pas le bon moment, aucun souci."],
+  es: ["Si la ropa de seguridad está en su lista esta temporada, con gusto le ayudo.", "Y si no es el momento, no hay problema."],
+  pt: ["Se vestuário de segurança estiver nos seus planos nesta temporada, terei prazer em ajudar.", "E se não for o momento, sem problema."],
+  ru: ["Если защитная спецодежда есть в ваших планах в этом сезоне, буду рад помочь.", "А если сейчас не время — ничего страшного."],
+  ar: ["إذا كانت ملابس السلامة ضمن خططكم هذا الموسم، يسعدني أن أساعدكم.", "وإذا لم يكن الوقت مناسباً فلا مشكلة أبداً."],
+  zh: ["如果这个季节您正好在看安全工作服，也欢迎聊聊。", "如果时机不合适，也完全没关系。"]
+};
+function follow2For(lead, lang) {
+  const frame = FOLLOW2_FRAME[lang] || FOLLOW2_FRAME.en;
+  return `${frame[0]} ${quoteCtaFor(lead, lang)} ${frame[1]}`;
+}
+// 存量自定义模板里写死的旧结尾句（及任一版新说法）：生成/发送前统一换成该客户轮换到的那版，
+// 保证实际发出的信真的在轮换，而不是被旧模板盖住。
+const LEGACY_CTA = {
+  en: ["Whenever it suits you, feel free to send over the styles you have in mind — I'd be glad to put together a quote for you.", "Whenever you're next looking at hi-vis or FR styles, feel free to share the styles and quantities you need and I'll put together a quote with lead time for your reference — no rush at all.", "Whenever you're next looking at hi-vis or FR styles, feel free to share what you need and I'll put together a quote with lead time for your reference — no rush at all."],
+  de: ["Wann immer es Ihnen passt, senden Sie mir gern die Styles, die Sie im Sinn haben – ich erstelle Ihnen mit Freude ein Angebot."],
+  fr: ["Quand cela vous convient, envoyez-moi les modèles que vous avez en tête — je serai ravi de vous préparer un devis."],
+  es: ["Cuando le venga bien, envíeme los modelos que tenga en mente: con gusto le preparo una cotización."],
+  pt: ["Quando for conveniente, envie-me os modelos que tiver em mente — terei prazer em preparar um orçamento para você."],
+  ru: ["Когда вам будет удобно, пришлите модели, которые вы имеете в виду, — с радостью подготовлю для вас коммерческое предложение."],
+  ar: ["في الوقت المناسب لكم، أرسلوا لي الموديلات التي تفكرون فيها — ويسعدني أن أجهز لكم عرض سعر."],
+  zh: ["你方便的时候，把想做的款式发给我就好——我很乐意给你报个价。"]
+};
+const LEGACY_FOLLOW2 = {
   en: "If safety workwear is on your list this season, whenever it suits you, feel free to send over the styles you have in mind — I'd be glad to put together a quote for you. And if the timing isn't right, no worries at all.",
   de: "Falls Arbeitsschutzkleidung bei Ihnen in dieser Saison ein Thema ist: Wann immer es Ihnen passt, senden Sie mir gern die Styles, die Sie im Sinn haben – ich erstelle Ihnen mit Freude ein Angebot. Und wenn der Zeitpunkt gerade nicht passt, ist das auch völlig in Ordnung.",
   fr: "Si les vêtements de sécurité sont au programme cette saison, quand cela vous convient, envoyez-moi les modèles que vous avez en tête — je serai ravi de vous préparer un devis. Et si ce n'est pas le bon moment, aucun souci.",
@@ -857,7 +937,19 @@ const FOLLOW2_COPY = {
   ar: "إذا كانت ملابس السلامة ضمن خططكم هذا الموسم، في الوقت المناسب لكم، أرسلوا لي الموديلات التي تفكرون فيها — ويسعدني أن أجهز لكم عرض سعر. وإذا لم يكن الوقت مناسباً فلا مشكلة أبداً.",
   zh: "如果这个季节您正好在看安全工作服，你方便的时候把想做的款式发给我就好——我很乐意给你报个价。如果时机不合适，也完全没关系。"
 };
-for (const lang of Object.keys(DRAFT_COPY)) DRAFT_COPY[lang].follow2 = FOLLOW2_COPY[lang];
+function rotateCtaInBody(body, lead, lang, stage) {
+  let out = String(body || "");
+  if (!out || stage === "sample") return out;
+  const copy = INTRO_COPY[lang] || INTRO_COPY.en;
+  if (stage === "followup") {
+    const legacyFollow = LEGACY_FOLLOW2[lang];
+    if (legacyFollow && out.includes(legacyFollow)) out = out.split(legacyFollow).join(follow2For(lead, lang));
+  }
+  const target = quoteCtaFor(lead, lang);
+  const candidates = [...(LEGACY_CTA[lang] || []), ...copy.ctas].filter((x) => x && x !== target);
+  for (const c of candidates) if (out.includes(c)) out = out.split(c).join(target);
+  return out;
+}
 
 function buildLocalizedDraft(lead, lang, stage = "intro", settings = null) {
   const SIGNATURE = buildSignature(settings, lang);
@@ -878,9 +970,9 @@ function buildLocalizedDraft(lead, lang, stage = "intro", settings = null) {
     return guardForeignDraft({
       lang, stage,
       subject: copy.subjectFollow(company),
-      body: [greet, "", warm, "", copy.follow1, "", copy.follow2, "", copy.closing, SIGNATURE].join("\n"),
+      body: [greet, "", warm, "", copy.follow1, "", follow2For(lead, lang), "", copy.closing, SIGNATURE].join("\n"),
       zhSubject: zhCopy.subjectFollow(zhCompany),
-      zhBody: [greetingFor(lead, "zh"), "", warmGreeting(lead, "zh"), "", zhCopy.follow1, "", zhCopy.follow2, "", zhCopy.closing, ZH_SIGNATURE].join("\n")
+      zhBody: [greetingFor(lead, "zh"), "", warmGreeting(lead, "zh"), "", zhCopy.follow1, "", follow2For(lead, "zh"), "", zhCopy.closing, ZH_SIGNATURE].join("\n")
     }, lang);
   }
   if (stage === "sample") {
@@ -911,7 +1003,7 @@ function buildDefaultTemplate(lang, stage = "intro") {
   if (stage === "followup") {
     return {
       subject: copy.subjectFollow("{company}"),
-      body: ["{greeting}", "", "{warm_greeting}", "", copy.follow1, "", copy.follow2, "", copy.closing, "{signature}"].join("\n")
+      body: ["{greeting}", "", "{warm_greeting}", "", copy.follow1, "", "{followup_cta}", "", copy.closing, "{signature}"].join("\n")
     };
   }
   if (stage === "sample") {
@@ -923,7 +1015,7 @@ function buildDefaultTemplate(lang, stage = "intro") {
   const intro = INTRO_COPY[lang] || INTRO_COPY.en;
   return {
     subject: intro.subject,
-    body: ["{opening_line}", "", "{observation}", "", intro.factory, "", intro.cta, "", intro.closing, "{signature}"].join("\n")
+    body: ["{opening_line}", "", "{observation}", "", intro.factory, "", "{quote_cta}", "", intro.closing, "{signature}"].join("\n")
   };
 }
 
@@ -1016,7 +1108,7 @@ async function handleOutreachPost(context) {
     }
     // 预览（写开发信弹窗/模板预览）与批量发送共用此 draft 生成路径：
     // 落款兜底保证两处看到的、发出的都带蒋子文 · WILD GEESE + 官网 + WhatsApp。
-    draft = { ...draft, body: ensureSignature(draft.body), zhBody: ensureSignature(draft.zhBody || "") };
+    draft = { ...draft, body: ensureSignature(rotateCtaInBody(draft.body, lead, lang, stage)), zhBody: ensureSignature(rotateCtaInBody(draft.zhBody || "", lead, "zh", stage)) };
     return jsonResponse({ ok: true, draft, to: lead.email || "", fromEmail: "sales@mail.wildgeeseworkwear.com" });
   }
 
@@ -1058,7 +1150,7 @@ async function handleOutreachPost(context) {
     const subject = guardForeignText(String(body.subject || "").trim(), lang).slice(0, 200);
     // 实际发送前再兜底一次落款：即使前端传来的是旧草稿/手动编辑删掉联系方式，
     // 发出的信也必带蒋子文 · WILD GEESE + 官网 + WhatsApp。
-    const emailBody = ensureSignature(guardForeignText(String(body.body || "").trim(), lang)).slice(0, 8000);
+    const emailBody = ensureSignature(rotateCtaInBody(guardForeignText(String(body.body || "").trim(), lang), lead, lang, stage)).slice(0, 8000);
     const fromAddr = normalizeEmail(body.fromEmail || "sales@mail.wildgeeseworkwear.com");
     if (!toEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) {
       return jsonResponse({ ok: false, error: "invalid_to_email", message: "收件邮箱格式不正确" }, 400);
