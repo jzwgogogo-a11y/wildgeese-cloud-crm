@@ -137,11 +137,12 @@ export async function listSenderAccounts(env) {
 export async function saveSenderCredential(env, { senderEmail, smtpUser, password, operator }) {
   const email = normalizeEmail(senderEmail);
   const user = String(smtpUser || "").trim().toLowerCase();
-  // 应用专用密码常带空格分组，存之前去掉
-  const pass = String(password || "").replace(/\s+/g, "");
+  // 应用专用密码是 16 位字母，常带空格分组显示；粘贴时可能混入零宽字符/引号等，
+  // 只保留字母数字，避免隐藏字符导致 SMTP 登录被拒（535）。
+  const pass = String(password || "").replace(/[^a-zA-Z0-9]/g, "");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("发件邮箱格式不正确");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user)) throw new Error("SMTP 用户名（Gmail 账号）格式不正确");
-  if (pass.length < 8) throw new Error("应用专用密码太短，请确认填的是 Gmail 应用专用密码（16 位）");
+  if (pass.length !== 16) throw new Error(`应用专用密码应为 16 位，你填的去掉空格后是 ${pass.length} 位，请重新完整复制 Google 生成的 16 位密码再保存`);
   await ensureSenderTable(env);
   const enc = await encryptPassword(env, pass);
   await env.DB.prepare(
@@ -176,7 +177,8 @@ async function getSenderCredential(env, senderEmail) {
     smtp_user: row.smtp_user,
     smtp_host: row.smtp_host || SMTP_HOST,
     smtp_port: Number(row.smtp_port) || SMTP_PORT,
-    password: await decryptPassword(env, row.password_enc)
+    // 读取时再净化一次：旧记录若混入空格/零宽字符，发送前去掉
+    password: String(await decryptPassword(env, row.password_enc)).replace(/[^a-zA-Z0-9]/g, "")
   };
 }
 

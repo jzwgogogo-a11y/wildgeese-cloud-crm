@@ -1567,6 +1567,8 @@
         row.querySelector("[data-save-cred]").addEventListener("click", async () => {
           const pass = row.querySelector("[data-smtp-pass]").value.trim();
           if (!pass) { toast("先填应用专用密码再保存（已配置的留空表示不改）", true); return; }
+          const passClean = pass.replace(/[^a-zA-Z0-9]/g, "");
+          if (passClean.length !== 16) { toast(`应用专用密码应为 16 位，你填的去掉空格后是 ${passClean.length} 位，请重新完整复制再保存`, true); return; }
           try {
             await apiJson("/api/admin/crm-settings", {
               method: "PUT", headers: { "Content-Type": "application/json" },
