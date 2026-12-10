@@ -95,7 +95,7 @@
     excludeCompetitor: false,
     openedNoReplyOnly: false,
     dueOnly: false,
-    sortBy: "priority",
+    sortBy: "composite",
     q: "",
     items: [],
     stats: {
@@ -600,7 +600,8 @@
             <td class="lead-co">
               <div class="lead-co-top">
                 <button type="button" class="lead-name" data-detail-id="${item.id}" title="查看详情">${esc(item.company)}</button>
-                <button type="button" class="crm-score-btn ${qCls}" data-score-id="${item.id}" title="价值分：客户值多少钱。点击查看价值分+突破分拆解">价值 ${item.quality_score || 0}</button>
+                <button type="button" class="crm-score-btn ${item.composite_score >= 70 ? "crm-grade-a" : item.composite_score >= 55 ? "crm-grade-b" : "crm-grade-c"}" data-score-id="${item.id}" title="综合分 = 价值分×60% + 突破分×40%。点击查看拆解">综合 ${item.composite_score ?? "—"}</button>
+                <button type="button" class="crm-score-btn ${qCls}" data-score-id="${item.id}" title="价值分：客户值多少钱。点击查看综合分+价值分+突破分拆解">价值 ${item.quality_score || 0}</button>
                 <button type="button" class="crm-score-btn ${item.breakthrough_score >= 70 ? "crm-grade-a" : item.breakthrough_score >= 50 ? "crm-grade-b" : "crm-grade-c"}" data-score-id="${item.id}" title="突破可能性：我们能不能拿下他（体量/痛点/中国供应链/决策人可达性）。点击看拆解，点公司名看详情">突破 ${item.breakthrough_score ?? "—"}</button>
                 ${item.is_double_high ? `<span class="crm-pill done" title="价值分和突破分都 ≥70，重点攻坚：优先发信、优先跟进、优先寄样品">重点攻坚</span>` : ""}
               </div>
@@ -652,7 +653,8 @@
     container.innerHTML = `
       <div class="crm-qbar">
         <span class="crm-sort-seg" aria-label="排序">
-          <button type="button" class="${crmState.sortBy === "priority" ? "on" : ""}" data-sort-by="priority" title="价值分与突破分平均，两个都高的排前面（重点攻坚优先）">双高优先</button>
+          <button type="button" class="${crmState.sortBy === "composite" ? "on" : ""}" data-sort-by="composite" title="综合分 = 价值分×60% + 突破分×40%，高的排前面（默认）">按综合分</button>
+          <button type="button" class="${crmState.sortBy === "priority" ? "on" : ""}" data-sort-by="priority" title="重点攻坚（价值与突破都≥70）排前面，同组内按综合分">双高优先</button>
           <button type="button" class="${crmState.sortBy === "breakthrough" ? "on" : ""}" data-sort-by="breakthrough" title="突破可能性高的排前面：中型体量、有痛点、接受中国供应链、够得着决策人">按突破分</button>
           <button type="button" class="${crmState.sortBy === "quality" ? "on" : ""}" data-sort-by="quality" title="价值分高的排前面">按价值分</button>
           <button type="button" class="${crmState.sortBy === "newest" ? "on" : ""}" data-sort-by="newest" title="最近搜客查到/入库的排前面">最近查找</button>
@@ -891,9 +893,9 @@
         <div class="crm-modal" style="max-width:520px">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
             <div>
-              <h3 style="margin:0">价值分 + 突破分拆解 · ${esc(lead.company)}</h3>
+              <h3 style="margin:0">综合分 + 价值分 + 突破分拆解 · ${esc(lead.company)}</h3>
               <div style="font-size:12px;color:#6b7280;margin-top:2px">
-                价值分 <b>${lead.quality_score} / 100</b>（静态 ${lead.static_score || 0}/80 + 互动 ${lead.engage_score || 0}/20，${esc(lead.quality_grade)} 级） · 突破可能性 <b>${lead.breakthrough_score ?? "—"} / 100</b>${lead.is_double_high ? " · <b>重点攻坚（双高）</b>" : ""}${lead.breakthrough_estimated ? " · 突破分含估算，待核实" : ""}
+                综合分 <b>${lead.composite_score ?? "—"} / 100</b>（价值×60% + 突破×40%） · 价值分 <b>${lead.quality_score} / 100</b>（静态 ${lead.static_score || 0}/80 + 互动 ${lead.engage_score || 0}/20，${esc(lead.quality_grade)} 级） · 突破可能性 <b>${lead.breakthrough_score ?? "—"} / 100</b>${lead.is_double_high ? " · <b>重点攻坚（双高）</b>" : ""}${lead.breakthrough_estimated ? " · 突破分含估算，待核实" : ""}
               </div>
             </div>
             <button type="button" class="crm-btn" id="score-close">关闭</button>
@@ -982,6 +984,7 @@
                 ${esc(LIBRARY_LABEL[lead.lead_library] || "抓取库")} · ${esc(st.text)}
               </div>
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
+                <span style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:6px 12px;font-size:13px;color:#14532d" title="综合分 = 价值分×60% + 突破分×40%">综合 <b style="font-size:20px">${lead.composite_score ?? "—"}</b> 分</span>
                 <span style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:6px 12px;font-size:13px;color:#1e3a8a">价值 <b style="font-size:20px">${lead.quality_score || 0}</b> 分（${esc(lead.quality_grade || "B")}级）</span>
                 <span style="background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:6px 12px;font-size:13px;color:#7c2d12">突破 <b style="font-size:20px">${lead.breakthrough_score ?? "—"}</b> 分</span>
                 ${lead.is_double_high ? `<span style="background:#dc2626;color:#fff;border-radius:999px;padding:5px 12px;font-size:13px;font-weight:700">重点攻坚（双高）</span>` : ""}
@@ -1047,9 +1050,9 @@ ${section("⑤ 联系与跟进", [
             row("搁置/丢单原因", esc(lead.lost_reason), "无"),
             row("备注", esc(cleanNotes), sourceList.length ? "见上方信息来源" : "暂无")
           ].join(""))}
-${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · 突破 " + (lead.breakthrough_score ?? "—") + " 分" + (lead.is_double_high ? " · 重点攻坚" : "") + "）", [
+${section("⑥ 评分拆解（综合 " + (lead.composite_score ?? "—") + " 分 · 价值 " + (lead.quality_score || 0) + " 分 · 突破 " + (lead.breakthrough_score ?? "—") + " 分" + (lead.is_double_high ? " · 重点攻坚" : "") + "）", [
             `<div style="font-size:13px;font-weight:700;color:#7c2d12;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:6px 10px;margin:4px 0">突破可能性 ${lead.breakthrough_score ?? "—"}/100（能不能拿下他）</div>`,
-            row("总分判定", esc(`突破 ${lead.breakthrough_score ?? "—"} 分 · 价值 ${lead.quality_score || 0} 分` + (lead.is_double_high ? " · 重点攻坚（价值与突破都 ≥70，优先发信/跟进/寄样品）" : "") + (lead.breakthrough_estimated ? " · 含估算，证据补齐后自动重算" : ""))),
+            row("总分判定", esc(`综合 ${lead.composite_score ?? "—"} 分（价值×60%+突破×40%）· 价值 ${lead.quality_score || 0} 分 · 突破 ${lead.breakthrough_score ?? "—"} 分` + (lead.is_double_high ? " · 重点攻坚（价值与突破都 ≥70，优先发信/跟进/寄样品）" : "") + (lead.breakthrough_estimated ? " · 含估算，证据补齐后自动重算" : ""))),
             btRows,
             row("现成痛点", esc(lead.pain_points), "暂无证据（起订量/补单/交期/品类缺口，查到写进编辑补录）"),
             row("是否从中国进口", esc(TRI_LABEL[lead.imports_from_china] || "未知（待核实）")),
@@ -1993,7 +1996,7 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
     const scopedPending = () => (batchScope === "key" ? pending.filter((it) => it.lead_library === "key") : pending);
     const eligibleOf = () => scopedPending()
       .filter((it) => (it.email || "").trim() && Number(it.quality_score || 0) >= BATCH_SEND_MIN_SCORE)
-      .sort((a, b) => (Number(b.priority_score || 0) - Number(a.priority_score || 0)) || (Number(b.breakthrough_score || 0) - Number(a.breakthrough_score || 0)));
+      .sort((a, b) => (Number(b.composite_score || 0) - Number(a.composite_score || 0)) || (Number(b.is_double_high) - Number(a.is_double_high)) || (Number(b.breakthrough_score || 0) - Number(a.breakthrough_score || 0)));
     let batchLimit = 20;
     const selectedLeads = () => { const el = eligibleOf(); return batchLimit > 0 ? el.slice(0, batchLimit) : el; };
 
@@ -2033,10 +2036,10 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
       const skipNoEmail = scoped.filter((it) => !(it.email || "").trim()).length;
       const skipped = scoped.length - eligible.length;
       const remain = eligible.length - sel.length;
-      const hi = sel.length ? Number(sel[0].priority_score || 0) : 0;
-      const lo = sel.length ? Number(sel[sel.length - 1].priority_score || 0) : 0;
+      const hi = sel.length ? Number(sel[0].composite_score || 0) : 0;
+      const lo = sel.length ? Number(sel[sel.length - 1].composite_score || 0) : 0;
       document.getElementById("batch-summary").innerHTML =
-        `发送范围：<b>${batchScope === "key" ? "只发关键线索" : "全部待发"}</b>，将发送 <b>${sel.length} 家</b>（按双高优先排序：价值分与突破分平均，重点攻坚排前面${sel.length ? `，最高 ${hi} 分、最低 ${lo} 分` : ""}）<br>` +
+        `发送范围：<b>${batchScope === "key" ? "只发关键线索" : "全部待发"}</b>，将发送 <b>${sel.length} 家</b>（按综合分排序：价值×60%+突破×40%，重点攻坚同分优先${sel.length ? `，最高综合 ${hi} 分、最低综合 ${lo} 分` : ""}）<br>` +
         (remain > 0 ? `剩余待发 ${remain} 家留待下批<br>` : "") +
         `跳过 ${skipped} 家（${BATCH_SEND_MIN_SCORE} 分以下 ${skipLow} 家、无邮箱 ${skipNoEmail} 家）<br>` +
         `发件邮箱：${BATCH_SEND_FROM}，每封按客户信息个性化生成，间隔约 2.5 秒逐封发送`;

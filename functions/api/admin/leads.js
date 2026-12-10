@@ -534,11 +534,15 @@ export function evaluateLeadQuality(row) {
   ];
 
   const breakthrough = evaluateBreakthrough(row, { email, isDirectEmail, isProcurementEmail, isGenericEmail, titleTier });
-  const priorityScore = Math.round((score + breakthrough.breakthrough_score) / 2);
+  // 综合分（2026-12-10 用户定）：价值分×60% + 突破分×40%，后端统一计算、前端只显示。
+  // 暂只作显示与排序，进关键线索库标准仍为静态价值分≥75（等用户定综合分进库线），不改存量归属。
+  const compositeScore = Math.round((score * 0.6 + breakthrough.breakthrough_score * 0.4) * 10) / 10;
+  const priorityScore = compositeScore;
   return {
     ...row,
     ...breakthrough,
     priority_score: priorityScore,
+    composite_score: compositeScore,
     is_double_high: score >= 70 && breakthrough.breakthrough_score >= 70,
     muse_channel: channel,
     company_size: companySize,
@@ -713,9 +717,12 @@ export async function onRequestGet(context) {
       items = items.filter((it) => it.next_follow_at && it.next_follow_at <= today && !["won", "archived", "bounced"].includes(it.status));
     }
 
-    if (sort === "priority") {
-      // 双高优先：价值分与突破分平均，两个都高的排前面
-      items.sort((a, b) => (b.priority_score - a.priority_score) || (b.breakthrough_score - a.breakthrough_score) || (b.id - a.id));
+    if (sort === "composite" || !sort) {
+      // 按综合分（默认）：综合=价值×60%+突破×40%，双高标签仍为价值与突破都≥70
+      items.sort((a, b) => (b.composite_score - a.composite_score) || (Number(b.is_double_high) - Number(a.is_double_high)) || (b.breakthrough_score - a.breakthrough_score) || (b.id - a.id));
+    } else if (sort === "priority") {
+      // 双高优先：重点攻坚（价值与突破都≥70）排前面，同组内按综合分
+      items.sort((a, b) => (Number(b.is_double_high) - Number(a.is_double_high)) || (b.composite_score - a.composite_score) || (b.breakthrough_score - a.breakthrough_score) || (b.id - a.id));
     } else if (sort === "breakthrough") {
       items.sort((a, b) => (b.breakthrough_score - a.breakthrough_score) || (b.quality_score - a.quality_score) || (b.id - a.id));
     } else if (sort === "quality") {
@@ -733,13 +740,13 @@ export async function onRequestGet(context) {
     }
 
     if (format === "csv") {
-      const headers = ["ID", "公司名称", "联系人", "职位", "邮箱", "电话", "WhatsApp", "官网", "国家", "语言", "业务类型", "品类标签", "来源", "获客途径", "负责人", "等级", "综合分", "状态", "预计金额", "币种", "下一步动作", "丢单/搁置原因", "客户规模", "员工数区间", "规模判断依据", "海关近12月进口次数", "最近进口时间", "海关数据来源", "海关核查状态", "所属库", "信息完整度", "缺失信息", "法人/董事总经理", "关键负责人", "关键负责人职位", "关键负责人邮箱", "关键负责人电话", "关键负责人来源", "关键负责人核查状态", "关键负责人备注", "渠道判定", "判定依据", "把握程度", "突破可能性分", "重点攻坚(双高)", "现成痛点", "是否从中国进口", "是否有自有工厂", "突破依据备注", "上游供应商/合作方", "下游客户/渠道", "海关主要来源国", "海关主要供应商", "海关货量/金额", "海关记录明细", "已发信数", "开发信打开次数(真人)", "开发信点击次数", "最近打开时间", "下次跟进", "备注", "创建时间"];
+      const headers = ["ID", "公司名称", "联系人", "职位", "邮箱", "电话", "WhatsApp", "官网", "国家", "语言", "业务类型", "品类标签", "来源", "获客途径", "负责人", "等级", "综合分", "价值分", "状态", "预计金额", "币种", "下一步动作", "丢单/搁置原因", "客户规模", "员工数区间", "规模判断依据", "海关近12月进口次数", "最近进口时间", "海关数据来源", "海关核查状态", "所属库", "信息完整度", "缺失信息", "法人/董事总经理", "关键负责人", "关键负责人职位", "关键负责人邮箱", "关键负责人电话", "关键负责人来源", "关键负责人核查状态", "关键负责人备注", "渠道判定", "判定依据", "把握程度", "突破可能性分", "重点攻坚(双高)", "现成痛点", "是否从中国进口", "是否有自有工厂", "突破依据备注", "上游供应商/合作方", "下游客户/渠道", "海关主要来源国", "海关主要供应商", "海关货量/金额", "海关记录明细", "已发信数", "开发信打开次数(真人)", "开发信点击次数", "最近打开时间", "下次跟进", "备注", "创建时间"];
       const lines = [headers.map(escapeCsvCell).join(",")];
       for (const r of items) {
         lines.push([
           r.id, r.company, r.contact, r.contact_title || "", r.email, r.phone, r.whatsapp, r.website,
           r.country, r.language, r.business_type, r.product_tags || "", r.source, r.muse_channel || "",
-          r.owner || "蒋子文", r.quality_grade, r.quality_score, r.status, r.estimated_amount || 0, r.currency || "USD", r.next_action || "", r.lost_reason || "",
+          r.owner || "蒋子文", r.quality_grade, r.composite_score, r.quality_score, r.status, r.estimated_amount || 0, r.currency || "USD", r.next_action || "", r.lost_reason || "",
           { large: "大", medium: "中", small: "小", unknown: "未知" }[r.company_size] || "未知", r.employee_range || "", r.size_basis || "",
           r.customs_import_count_12m, r.customs_last_import_at || "", r.customs_source || "",
           { found: "已查有记录", none: "已查无记录", not_public: "该国不公开", unchecked: "未查" }[r.customs_status] || "未查",
