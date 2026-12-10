@@ -11,7 +11,7 @@ import { getUserMailSettings, INFO_SENDER} from "./crm-settings.js";
 // 以后有账号时把这里改成 true 即可恢复 LinkedIn 步骤（前端流程图文案需同步改回）。
 const LINKEDIN_ENABLED = false;
 
-const CUSTOMER_TYPE_OPTIONS = ["劳保分销商", "品牌商", "终端采购", "重要决策人"];
+const CUSTOMER_TYPE_OPTIONS = ["劳保分销商", "品牌商", "终端采购", "工装租赁服务商", "采购联盟", "进口批发商", "电商零售商", "连锁零售自有品牌", "重要决策人"];
 const DEFAULT_PRODUCT_KEYWORDS = "hi-vis vest, hi-vis jacket, hi-vis hoodie, hi-vis rainwear, FR workwear";
 const DEFAULT_INDUSTRY = ""; // 空 = 不限行业
 
@@ -44,6 +44,19 @@ const decisionMakerNote = String(customerTypes).includes("重要决策人") ? `
 - 只有 info@/sales@ 等泛邮箱、且多渠道都查不到决策人的公司，优先级排在能直达决策人的公司之后；确属高潜力才保留，并在 notes 写明查过哪些来源、为什么没找到。
 - 战报里单独汇报：本批拿到重要决策人直联方式的家数占比。` : "";
 
+const CUSTOMER_TYPE_GUIDE = {
+"工装租赁服务商": "- 工装租赁服务商：给企业租工装并负责清洗维护的服务商（Textil-Service / Berufskleidung mieten / workwear rental & laundry，如 MEWA、Elis、CWS 型）。批量大、年年补单，是高价值客户。找法：搜 Textil-Service、Berufskleidung Leasing/Mietservice、workwear rental、工装租赁/洗涤租赁公司官网与协会名录；核查其租赁品类是否含反光/防雨/阻燃服。入库 business_type 写「工装租赁服务商 / Textil-Service」，channel_verdict 填 rental_service。",
+"采购联盟": "- 采购联盟：替众多成员店/加盟商集中采购的联盟、合作社、采购中心（Einkaufsverbund / Einkaufsgenossenschaft / buying group，如 E/D/E、igefa 型）。谈下一家等于打通一片成员渠道。找法：搜 Einkaufsverbund、Einkaufsgenossenschaft、buying group、采购联盟/合作社，核查成员规模与是否集中采购劳保工装、决策在联盟总部还是成员店。入库 business_type 写「采购联盟 / Einkaufsverbund」，channel_verdict 填 purchasing_alliance，下游客户写成员店网络。",
+"进口批发商": "- 进口批发商：自己从中国等地进口、再批发给本地经销商的贸易商（Importer / Importeur / Großhandel），与普通分销商区别是自做进口、量更大。找法：搜 Importeur Arbeitsschutz、PPE importer、wholesaler、进口批发商，结合海关/进口记录核查进口频次与来源国。入库 business_type 写「进口批发商 / Importer-Wholesaler」，channel_verdict 填 importer_wholesaler。",
+"电商零售商": "- 电商零售商：在 Amazon/eBay 或自有网店卖工装、反光服的在线卖家（Online-Shop / e-commerce retailer）。起订小但下单快、复购频。找法：搜 online shop Warnschutz/Arbeitsschutz、工装网店、平台卖家店铺页反查经营主体官网与 Impressum，只收有真实经营主体与企业邮箱的卖家，不收无主体的个人小店。入库 business_type 写「电商零售商 / Online Retailer」，channel_verdict 填 ecommerce_retailer。",
+"连锁零售自有品牌": "- 连锁零售自有品牌：建材家居连锁（Baumarkt/DIY chain）、超市、五金连锁等做自有品牌（Eigenmarke/private label）工装贴牌的零售商，贴牌量大。找法：搜 Baumarkt Eigenmarke Arbeitskleidung、DIY chain own-brand workwear、建材连锁自有品牌，核查其自有品牌工装线与采购部门。入库 business_type 写「连锁零售自有品牌 / Retail Chain Private Label」，channel_verdict 填 chain_private_label，product_tags 标注 OEM贴牌。"
+};
+const selectedTypeGuides = Object.keys(CUSTOMER_TYPE_GUIDE).filter((t) => String(customerTypes).includes(t));
+const customerTypeNote = selectedTypeGuides.length ? `
+【本次客户类型含以下类型——定义与找法，逐类都要覆盖挖掘、不要只搜分销商品牌商】
+${selectedTypeGuides.map((t) => CUSTOMER_TYPE_GUIDE[t]).join("\n")}
+- 入库区分：每家线索的 business_type 必须写明所属客户类型（与上面各类型给的写法一致），channel_verdict 按上面对应枚举填，后台据此区分类型、评分与开发信开场；不要把这五类笼统写成分销商/终端采购。` : "";
+
 const industryFocus = ["不限行业", "不限", "全部行业", "all"].includes(String(industry || "").trim()) ? "" : String(industry || "").trim();
 const industryLabel = industryFocus ? `不限行业（重点行业：${industryFocus}）` : "不限行业";
 const industryNote = `\n【行业不限——只要有需求都是客户】\n- 本次搜客不限制行业：凡是需要反光服/防雨服/阻燃服等劳保服装的客户都是目标，分销商、品牌商、终端采购都不限行业——建筑、物流仓储、工业制造、能源化工、市政环卫、交通运输、农业、清洁服务、设备/工装租赁服务等都算，能用到的行业很多，不要把自己框在某个行业列表里。\n- 判断标准是产品需求匹配（在卖或在用这些产品），不是行业标签：不要因为某家公司行业不在某个列表里就排除它或给它降分；评分只看产品匹配、渠道、规模、联系人等维度，行业本身不加分也不扣分。${industryFocus ? `\n- 本次另选了重点行业「${industryFocus}」：在不限行业的基础上优先挖掘这些行业，但不排除其他行业的好客户，配额不够时其他行业照常补位。` : ""}`;
@@ -61,7 +74,7 @@ CRM 冷线索细化评分规则（后端按字段逐项计算，静态满分 80 
 - 联系可达性（25 分）：个人企业直达邮箱 +19 / 采购部门邮箱(purchasing@/einkauf@) +16.5 / 泛邮箱(info@/sales@) +11 / 免费邮箱 +6；电话 +4；WhatsApp +1；关键负责人直联邮箱/电话 +1。
 - 决策人明确度（20 分）：姓名 +7.5；职级分档——老板/董事总经理/采购负责人级 +9.5、经理级 +8、其他职位 +5；法人已核实 +1.75；核查来源链接 +1.25（未查只有待核基线分，查实了才拿满）。
 - 产品匹配（22 分）：命中品类越多分越高——高可视反光/防水雨衣/阻燃FR/防静电防化/冬季防寒/通用工装PPE，命中 1 类 +14、2 类 +15.5、3 类 +16.5、4 类以上 +17.5（product_tags 和 notes 里要如实写清他经营哪些品类）；标准匹配(EN ISO 20471/EN 343 等) +0.5；OEM/自有品牌贴牌 +4。
-- 渠道与品牌实力（5 分）：按渠道判定计分——确定渠道分销 +4.25、品牌商 +4、疑似渠道 +2.5（中性基线）、终端采购 +2、同行制造商 +0 且静态分封顶 44 分（不入库、不进关键库）；自有品牌 +0.5；有分支机构/仓库 +0.25；有认证(OEKO-TEX/ISO/BSCI) +0.25。判定依据写 channel_basis，把握程度写 channel_confidence。
+- 渠道与品牌实力（5 分）：按渠道判定计分——确定渠道分销/采购联盟 +4.25、品牌商/工装租赁服务商/进口批发商/连锁零售自有品牌 +4、电商零售商 +3.5、疑似渠道 +2.5（中性基线）、终端采购 +2、同行制造商 +0 且静态分封顶 44 分（不入库、不进关键库）；自有品牌 +0.5；有分支机构/仓库 +0.25；有认证(OEKO-TEX/ISO/BSCI) +0.25。判定依据写 channel_basis，把握程度写 channel_confidence。
 - 规模与海关（5 分）：员工数越大分越高（employee_range 填具体区间，1000+ 满分，未知只有待核基线）；海关进口频次越高分越高（该国不公开给待核基线、已查无记录低分）。
 - 市场与信息完整（3 分）：高价值市场 +2；官网 +0.5；上游/下游信息各 +0.25。
 评分纪律：逐家按上面逐项核对字段再入库，禁止整批给相同分数、禁止为了过 ${minScore} 分凑分或虚报品类/职级/规模；字段越完整、证据越具体，分数自然越高，泛邮箱+无决策人+单品类的线索分数会明显低于直达邮箱+采购负责人+多品类的线索，这是正常的，不要硬凑。
@@ -72,7 +85,7 @@ CRM 冷线索细化评分规则（后端按字段逐项计算，静态满分 80 
 - 联系可达性（25 分）：个人企业直达邮箱 +19 / 采购部门邮箱(purchasing@/einkauf@) +16.5 / 泛邮箱(info@/sales@) +11 / 免费邮箱 +6；电话 +4；WhatsApp +1；关键负责人直联邮箱/电话 +1。
 - 决策人明确度（20 分）：姓名 +7.5；职级分档——老板/董事总经理/采购负责人级 +9.5、经理级 +8、其他职位 +5；法人已核实 +1.75；核查来源链接 +1.25（未查只有待核基线分，查实了才拿满）。
 - 产品匹配（22 分）：命中品类越多分越高——高可视反光/防水雨衣/阻燃FR/防静电防化/冬季防寒/通用工装PPE，命中 1 类 +14、2 类 +15.5、3 类 +16.5、4 类以上 +17.5（product_tags 和 notes 里要如实写清他经营哪些品类）；标准匹配(EN ISO 20471/EN 343 等) +0.5；OEM/自有品牌贴牌 +4。
-- 渠道与品牌实力（5 分）：按渠道判定计分——确定渠道分销 +4.25、品牌商 +4、疑似渠道 +2.5（中性基线）、终端采购 +2、同行制造商 +0 且静态分封顶 44 分（不入库、不进关键库）；自有品牌 +0.5；有分支机构/仓库 +0.25；有认证(OEKO-TEX/ISO/BSCI) +0.25。判定依据写 channel_basis，把握程度写 channel_confidence。
+- 渠道与品牌实力（5 分）：按渠道判定计分——确定渠道分销/采购联盟 +4.25、品牌商/工装租赁服务商/进口批发商/连锁零售自有品牌 +4、电商零售商 +3.5、疑似渠道 +2.5（中性基线）、终端采购 +2、同行制造商 +0 且静态分封顶 44 分（不入库、不进关键库）；自有品牌 +0.5；有分支机构/仓库 +0.25；有认证(OEKO-TEX/ISO/BSCI) +0.25。判定依据写 channel_basis，把握程度写 channel_confidence。
 - 规模与海关（5 分）：员工数越大分越高（employee_range 填具体区间，1000+ 满分，未知只有待核基线）；海关进口频次越高分越高（该国不公开给待核基线、已查无记录低分）。
 - 市场与信息完整（3 分）：高价值市场 +2；官网 +0.5；上游/下游信息各 +0.25。
 评分纪律：逐家按上面逐项核对字段再入库，禁止整批给相同分数、禁止为了过 ${minScore} 分凑分或虚报品类/职级/规模；字段越完整、证据越具体，分数自然越高，泛邮箱+无决策人+单品类的线索分数会明显低于直达邮箱+采购负责人+多品类的线索，这是正常的，不要硬凑。
@@ -92,7 +105,7 @@ return `你是 WILD GEESE（宿迁赛德宝科技有限公司，https://wildgees
 - 首封开发信发件邮箱：${senderEmail}（发件人：${senderName}；本批线索入库后，首封开发信统一从这个邮箱发出，写开发信时使用该发件身份与签名）
 
 
-${multiMarketNote}${decisionMakerNote}${industryNote}
+${multiMarketNote}${decisionMakerNote}${customerTypeNote}${industryNote}
 
 请不要局限于单一渠道，按以下参考配比并行挖掘的 B2B 劳保/工装买家（行业：${industryLabel}；客户类型：${customerTypes}；产品关键词：${productKeywords}）（某途径不足时自动向其他途径补位）：
 1. google（约 ${cGoogle} 家）：Google 精准语法搜 PPE Distributor / Importer / Hi-Vis Workwear / Private Label / Arbeitsschutz 官网与 Impressum，并优先用产品关键词（${productKeywords}）组合搜索${industryFocus ? `，重点行业（${industryFocus}）可作组合词优先搜、但不排除其他行业` : "，行业不限、不要只搜某一个行业"}。
@@ -108,6 +121,11 @@ ${multiMarketNote}${decisionMakerNote}${industryNote}
 - brand（品牌商）：有自有品牌、找代工厂贴牌生产（这正是我们的目标客户），证据写明品牌与产品线。
 - suspected（疑似渠道）：有产品目录和销售团队但渠道证据不全，channel_basis 写清已查到什么、还缺什么，把握程度填 low/medium。
 - end_user（终端采购）：自己用工装的企业/市政/承包商。
+- rental_service（工装租赁服务商）：给企业租工装并清洗维护（Textil-Service/工装租赁），证据写租赁品类与服务模式。
+- purchasing_alliance（采购联盟）：替成员店集中采购的联盟/合作社（Einkaufsverbund/buying group），证据写成员规模与集中采购模式。
+- importer_wholesaler（进口批发商）：自做进口再批发给本地经销商，证据写进口来源/海关记录与批发渠道。
+- ecommerce_retailer（电商零售商）：Amazon/eBay/自有网店卖工装的在线卖家，须有真实经营主体与企业邮箱，证据写店铺/网店与主体信息。
+- chain_private_label（连锁零售自有品牌）：建材/家居/超市连锁做自有品牌工装贴牌，证据写自有品牌线与门店网络。
 - competitor（同行制造商）：有自有工厂、主营 OEM/ODM 代工贴牌服务、或是中国国内代工厂——直接剔除、不入库、不许包装成渠道客户凑数；剔除数量在战报里单独计数说明。特别注意：官网写 private label / OEM 服务的是同行在招揽贴牌订单，不是买家；只有明确在找供应商/采购的品牌方和渠道商才是客户。
 - 把握程度 channel_confidence：high / medium / low，按证据强度如实填；证据不足宁可填 suspected，不要为了分数把疑似写成确定。
 
@@ -168,7 +186,7 @@ Body:
 "whatsapp": "WhatsApp（如有）",
 "website": "https://对方官网首页",
 "country": "国家英文名（如 Germany / Qatar / USA）",
-"business_type": "PPE Distributor / Importer / Private Label / Tender Winner",
+"business_type": "写明客户类型，如 PPE Distributor / 品牌商 / 终端采购 / 工装租赁服务商 Textil-Service / 采购联盟 Einkaufsverbund / 进口批发商 Importer-Wholesaler / 电商零售商 Online Retailer / 连锁零售自有品牌 Retail Chain Private Label",
 "product_tags": "反光服,防水雨衣,OEM贴牌",
 "muse_channel": "${channelEnum}",
 "company_size": "large | medium | small | unknown（大=员工250+/营收€5000万+/海关高频；中=50–250人；小=<50人；查不到=unknown）",
@@ -179,7 +197,7 @@ Body:
 "customs_last_import_at": "最近进口时间 YYYY-MM-DD 或 YYYY-MM，查不到留空",
 "customs_source": "实际查过的海关/进口数据源名称，没查过的不要写",
 "lead_library": "scraped（默认抓取库）| key（仅深挖齐全时显式填）",
-"channel_verdict": "distributor（确定渠道分销）| suspected（疑似渠道）| brand（品牌商）| end_user（终端采购）| competitor（同行制造商，直接剔除不入库）",
+"channel_verdict": "distributor（确定渠道分销）| suspected（疑似渠道）| brand（品牌商）| end_user（终端采购）| rental_service（工装租赁服务商）| purchasing_alliance（采购联盟）| importer_wholesaler（进口批发商）| ecommerce_retailer（电商零售商）| chain_private_label（连锁零售自有品牌）| competitor（同行制造商，直接剔除不入库）",
 "channel_basis": "渠道判定依据：官网批发/经销表述、多品牌经营、分销网络/仓库、无工厂等证据逐条写明并附来源",
 "channel_confidence": "high | medium | low（判定把握程度，按证据强度如实填）",
 "legal_representative": "法人/董事总经理姓名+称谓，查不到留空并在 key_person_note 说明",
@@ -205,7 +223,7 @@ Body:
 （兜底：若当前环境无法直接 POST，请直接输出完整 items JSON 数组给我，我去后台一键粘贴导入。）
 
 
-请汇报：1) 累计净新增入库数、去重跳过数、低分过滤数与平均分，并区分两库数量（入抓取库几家、自动/显式升关键线索库几家，以响应 libraryBreakdown 为准）；2) 各途径入库占比；3) 海关核查汇总（有记录/已查无记录/该国不公开各几家）与客户规模分布（大/中/小/未知各几家）；4) 关键负责人核查汇总（已找到法人/采购负责人几家、未找到几家及原因）；渠道判定汇总（确定渠道分销/品牌商/疑似渠道/终端采购各几家，剔除同行制造商几家及剔除理由，含国内代工同行数，以响应 filteredCompetitor 为准）；5) 本批最值得立即发信的 Top 5 A 级客户（首封开发信发件邮箱：${senderEmail}）。`;
+请汇报：1) 累计净新增入库数、去重跳过数、低分过滤数与平均分，并区分两库数量（入抓取库几家、自动/显式升关键线索库几家，以响应 libraryBreakdown 为准）；2) 各途径入库占比；3) 海关核查汇总（有记录/已查无记录/该国不公开各几家）与客户规模分布（大/中/小/未知各几家）；4) 关键负责人核查汇总（已找到法人/采购负责人几家、未找到几家及原因）；渠道判定汇总（确定渠道分销/品牌商/疑似渠道/终端采购/工装租赁服务商/采购联盟/进口批发商/电商零售商/连锁零售自有品牌各几家，剔除同行制造商几家及剔除理由，含国内代工同行数，以响应 filteredCompetitor 为准）；5) 本批最值得立即发信的 Top 5 A 级客户（首封开发信发件邮箱：${senderEmail}）。`;
 }
 
 export async function onRequestPost(context) {

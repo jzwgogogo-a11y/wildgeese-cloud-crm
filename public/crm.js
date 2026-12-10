@@ -71,13 +71,13 @@
     { value: "reflective workwear", label: "反光工作服" }
   ];
   const INDUSTRY_PRESETS = ["劳保用品", "工业制造", "建筑施工", "物流仓储", "能源化工", "市政环卫"];
-  const CUSTOMER_TYPE_OPTIONS = ["劳保分销商", "品牌商", "终端采购", "重要决策人"];
+  const CUSTOMER_TYPE_OPTIONS = ["劳保分销商", "品牌商", "终端采购", "工装租赁服务商", "采购联盟", "进口批发商", "电商零售商", "连锁零售自有品牌", "重要决策人"];
   const DEFAULT_PRODUCT_KEYWORDS = "hi-vis vest, hi-vis jacket, hi-vis hoodie, hi-vis rainwear, FR workwear";
   const DEFAULT_INDUSTRY = ""; // 空 = 不限行业；选了重点行业才存重点行业名（逗号分隔可多选）
 
   const LIBRARY_LABEL = { scraped: "抓取库", key: "关键线索库" };
   const KEY_PERSON_LABEL = { found: "已找到", not_found: "未找到", unchecked: "未查" };
-  const VERDICT_LABEL = { distributor: "确定渠道分销", suspected: "疑似渠道", brand: "品牌商", end_user: "终端采购", competitor: "同行制造商", unknown: "未判定" };
+  const VERDICT_LABEL = { distributor: "确定渠道分销", suspected: "疑似渠道", brand: "品牌商", end_user: "终端采购", rental_service: "工装租赁服务商", purchasing_alliance: "采购联盟", importer_wholesaler: "进口批发商", ecommerce_retailer: "电商零售商", chain_private_label: "连锁零售自有品牌", competitor: "同行制造商", unknown: "未判定" };
   const CONFIDENCE_LABEL = { high: "高", medium: "中", low: "低" };
   const crmState = {
     tab: "scraped",
@@ -1354,7 +1354,7 @@
           <details style="margin-top:8px">
             <summary style="font-size:12px;color:#6b7280;cursor:pointer">更多可用信息（一般用不到，点开看）</summary>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
-              ${[["{contact}","联系人姓名"],["{contact_title}","联系人职位"],["{country}","客户国家"],["{customer_type}","客户类型（分销商/品牌商/终端采购）"],["{website}","客户官网域名"],["{signature}","完整落款（名字+官网+WhatsApp）"]].map(([ph,label]) => `<button type="button" class="crm-btn" data-tpl-ph="${ph}" style="font-size:12px;padding:4px 8px">${label} ${ph}</button>`).join("")}
+              ${[["{contact}","联系人姓名"],["{contact_title}","联系人职位"],["{country}","客户国家"],["{customer_type}","客户类型（分销商/品牌商/租赁服务商等）"],["{website}","客户官网域名"],["{signature}","完整落款（名字+官网+WhatsApp）"]].map(([ph,label]) => `<button type="button" class="crm-btn" data-tpl-ph="${ph}" style="font-size:12px;padding:4px 8px">${label} ${ph}</button>`).join("")}
             </div>
           </details>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px">

@@ -81,6 +81,11 @@ export function normalizeChannelVerdict(val) {
   if (["suspected", "suspected_channel", "疑似渠道", "疑似"].includes(s)) return "suspected";
   if (["brand", "brand_owner", "品牌商", "自有品牌"].includes(s)) return "brand";
   if (["end_user", "enduser", "terminal", "终端采购", "终端"].includes(s)) return "end_user";
+  if (["rental_service", "textil_service", "workwear_rental", "工装租赁服务商", "工装租赁", "租赁服务商", "洗涤租赁"].includes(s)) return "rental_service";
+  if (["purchasing_alliance", "buying_group", "einkaufsverbund", "采购联盟", "采购合作社", "联盟采购"].includes(s)) return "purchasing_alliance";
+  if (["importer_wholesaler", "importer", "wholesaler", "进口批发商", "进口商", "批发商"].includes(s)) return "importer_wholesaler";
+  if (["ecommerce_retailer", "e_commerce", "online_retailer", "电商零售商", "电商", "在线零售商", "网店卖家"].includes(s)) return "ecommerce_retailer";
+  if (["chain_private_label", "retail_chain", "连锁零售自有品牌", "连锁零售", "零售自有品牌"].includes(s)) return "chain_private_label";
   if (["competitor", "manufacturer", "oem_factory", "同行制造商", "同行", "代工厂", "制造商"].includes(s)) return "competitor";
   return "unknown";
 }
@@ -91,7 +96,7 @@ export function normalizeChannelConfidence(val) {
   if (["low", "低"].includes(s)) return "low";
   return "";
 }
-export const CHANNEL_VERDICT_LABEL = { distributor: "确定渠道分销", suspected: "疑似渠道", brand: "品牌商", end_user: "终端采购", competitor: "同行制造商", unknown: "未判定" };
+export const CHANNEL_VERDICT_LABEL = { distributor: "确定渠道分销", suspected: "疑似渠道", brand: "品牌商", end_user: "终端采购", rental_service: "工装租赁服务商", purchasing_alliance: "采购联盟", importer_wholesaler: "进口批发商", ecommerce_retailer: "电商零售商", chain_private_label: "连锁零售自有品牌", competitor: "同行制造商", unknown: "未判定" };
 export function normalizeKeyPersonStatus(val, name) {
   const s = String(val || "").trim().toLowerCase();
   if (["found", "已找到", "找到"].includes(s)) return "found";
@@ -268,7 +273,12 @@ export function evaluateLeadQuality(row) {
   const hasCert = CERT_RE.test(bizText);
   const identityText = `${row.business_type || ""} ${row.notes || ""}`;
   let identityPts = 2.5, identityLabel = "渠道身份待核";
-  if (/(importer|distributor|fachhandel|großhandel|grosshandel|händler|haendler|进口商|经销商|分销商)/i.test(identityText)) { identityPts = 4; identityLabel = "进口商/分销商"; }
+  if (/(textil[-\s]?service|workwear rental|berufskleidung.*(miete|leasing)|工装租赁|租赁服务商|洗涤租赁)/i.test(identityText)) { identityPts = 4; identityLabel = "工装租赁服务商"; }
+  else if (/(einkaufsverbund|einkaufsgenossenschaft|buying group|purchasing alliance|采购联盟|采购合作社)/i.test(identityText)) { identityPts = 4.25; identityLabel = "采购联盟"; }
+  else if (/(importer|进口批发商|进口商)/i.test(identityText)) { identityPts = 4; identityLabel = "进口批发商"; }
+  else if (/(online[-\s]?(shop|store|retail)|e-?commerce|amazon|ebay|电商零售商|在线零售|网店卖家)/i.test(identityText)) { identityPts = 3.5; identityLabel = "电商零售商"; }
+  else if (/(baumarkt|diy (chain|retail)|retail chain|连锁零售|建材连锁|超市.*自有品牌)/i.test(identityText)) { identityPts = 4; identityLabel = "连锁零售自有品牌"; }
+  else if (/(distributor|fachhandel|großhandel|grosshandel|händler|haendler|经销商|分销商)/i.test(identityText)) { identityPts = 4; identityLabel = "分销商"; }
   else if (/(wholesaler|wholesale|批发)/i.test(identityText)) { identityPts = 3.75; identityLabel = "批发商"; }
   else if (/(brand|品牌商|品牌)/i.test(identityText)) { identityPts = 3.5; identityLabel = "品牌商"; }
   else if (/(retailer|retail|零售|连锁)/i.test(identityText)) { identityPts = 3; identityLabel = "零售渠道"; }
@@ -282,6 +292,11 @@ export function evaluateLeadQuality(row) {
   else if (channelVerdict === "brand") { identityPts = 4; identityLabel = "品牌商"; }
   else if (channelVerdict === "suspected") { identityPts = 2.5; identityLabel = "疑似渠道（证据不全，中性基线）"; }
   else if (channelVerdict === "end_user") { identityPts = 2; identityLabel = "终端采购"; }
+  else if (channelVerdict === "rental_service") { identityPts = 4; identityLabel = "工装租赁服务商"; }
+  else if (channelVerdict === "purchasing_alliance") { identityPts = 4.25; identityLabel = "采购联盟"; }
+  else if (channelVerdict === "importer_wholesaler") { identityPts = 4; identityLabel = "进口批发商"; }
+  else if (channelVerdict === "ecommerce_retailer") { identityPts = 3.5; identityLabel = "电商零售商"; }
+  else if (channelVerdict === "chain_private_label") { identityPts = 4; identityLabel = "连锁零售自有品牌"; }
   else if (isCompetitor) { identityPts = 0; identityLabel = "同行制造商（排除）"; }
 
   const hasWebsite = Boolean(String(row.website || "").trim());
