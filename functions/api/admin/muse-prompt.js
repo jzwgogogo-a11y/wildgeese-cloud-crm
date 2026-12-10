@@ -166,6 +166,7 @@ ${multiMarketNote}${decisionMakerNote}${customerTypeNote}${industryNote}${breakt
   4) 下游客户/分销渠道（他的客户、分销商、零售渠道、终端行业）；
   5) 海关记录明细：近12月次数、最近一票、主要来源国、主要供应商、货量/金额（如有），不只是次数。
 - 查不到必须注明查过哪些来源与原因（key_person_status 填 not_found、key_person_note 写明；上下游/海关明细写明未公开或无记录），严禁编造人名、职位、上下游关系和海关数字。不要用 LinkedIn（目前没有账号）。
+- 深挖补全已有线索时用更新导入：条目加 "update": true（或整批 POST 带 "update": true / 后台导入勾选「深挖补全更新」），按 email/company 匹配存量只合并补全字段（法人、关键负责人、规模、海关结构化、上下游、has_own_factory、imports_from_china、notes/info_sources 并入），不新建、不改发信状态/跟进/库归属，空值不覆盖已有值；未验证邮箱要清空用 "clear_email": true（换邮箱用 new_email）；匹配不到后端只报 updateNotFound 不入库，战报须报 updated 家数。
 
 【客户规模必查——大/中/小分档】
 每家候选客户同时查规模证据（官网 About、年报/工商登记、NorthData/Creditreform 等企业库、展会资料），填 company_size / employee_range / size_basis：

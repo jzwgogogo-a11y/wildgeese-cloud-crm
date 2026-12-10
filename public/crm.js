@@ -1921,7 +1921,8 @@ ${section("⑥ 评分拆解（综合 " + (lead.composite_score ?? "—") + " 分
             <h3 style="margin:0">批量导入线索（支持 Muse JSON 或 CSV）</h3>
             <button type="button" class="crm-btn" id="imp-close">关闭</button>
           </div>
-          <p style="font-size:12px;color:#6b7280;margin:0 0 10px">直接粘贴 Muse 输出的 JSON 数组，或上传/粘贴 CSV 表格，系统自动按邮箱/主域名去重、自动评分并识别开发信语言。只入关键线索库：综合分（价值×60%+突破×40%）&lt;75 直接丢弃不保留（已回复/高意向/询盘客户除外）。</p>
+          <p style="font-size:12px;color:#6b7280;margin:0 0 10px">直接粘贴 Muse 输出的 JSON 数组，或上传/粘贴 CSV 表格，系统自动按邮箱/主域名去重、自动评分并识别开发信语言。只入关键线索库：综合分（价值×60%+突破×40%）&lt;75 直接丢弃不保留（已回复/高意向/询盘客户除外）。深挖补全文件请勾选下面「深挖补全更新」：按邮箱/公司名匹配已有线索只补字段，不新建、不改发信状态，匹配不到的只报数不入库。</p>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:#374151;margin:0 0 10px;cursor:pointer"><input type="checkbox" id="imp-update" /> 深挖补全更新（只更新已有线索，不新建）</label>
           <input type="file" id="imp-file" accept=".json,.csv,.txt" style="margin-bottom:10px;font-size:12px" />
           <textarea class="crm-ta" id="imp-text" rows="10" placeholder='[{"company":"Example GmbH","contact":"Max Weber","contact_title":"Purchasing Manager","email":"m.weber@example.de","country":"Germany","muse_channel":"google"}]'></textarea>
           <div style="margin-top:12px;display:flex;justify-content:flex-end;gap:8px">
@@ -1945,10 +1946,12 @@ ${section("⑥ 评分拆解（综合 " + (lead.composite_score ?? "—") + " 分
       const raw = document.getElementById("imp-text").value.trim();
       if (!raw) return toast("请先粘贴 JSON 或 CSV 内容", true);
       let items = [];
+      let wrapperUpdate = false;
       try {
         if (raw.startsWith("[") || raw.startsWith("{")) {
           const parsed = JSON.parse(raw);
           items = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.items) ? parsed.items : [parsed]);
+          wrapperUpdate = !Array.isArray(parsed) && (parsed.update === true || parsed.mode === "update");
         } else {
           items = parseCsvText(raw);
         }
@@ -1957,12 +1960,13 @@ ${section("⑥ 评分拆解（综合 " + (lead.composite_score ?? "—") + " 分
       }
       if (!items.length) return toast("未解析到有效线索", true);
       try {
+        const updateMode = wrapperUpdate || document.getElementById("imp-update").checked;
         const res = await apiJson("/api/admin/leads", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ source: "muse", items })
+          body: JSON.stringify({ source: "muse", items, ...(updateMode ? { update: true } : {}) })
         });
-        toast(`导入完成：入关键库 ${res.inserted} 条（均分 ${res.avgScore || 0}），综合分<75 丢弃 ${res.filteredBelowKey || 0} 条，同行剔除 ${res.filteredCompetitor || 0} 条，跳过重复 ${res.skipped} 条`);
+        toast(`导入完成：入关键库 ${res.inserted} 条（均分 ${res.avgScore || 0}），深挖更新 ${res.updated || 0} 条${res.updateNotFound ? `（未匹配到 ${res.updateNotFound} 条，未新建）` : ""}，综合分<75 丢弃 ${res.filteredBelowKey || 0} 条，同行剔除 ${res.filteredCompetitor || 0} 条，跳过重复 ${res.skipped} 条`);
         close();
         loadLeads();
       } catch (e) {

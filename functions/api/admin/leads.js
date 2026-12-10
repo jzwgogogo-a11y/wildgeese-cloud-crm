@@ -1034,6 +1034,18 @@ export async function onRequestPost(context) {
     return jsonResponse({ ok: false, error: "invalid_batch_size" }, 400);
   }
 
+  // 深挖更新不改库归属：重算前先快照各线索当前库，更新时按快照保留
+  // （补全可能让分数波动、清邮箱降分，不能因此把关键线索降级/已发信挪库）。
+  const preUpdateLibraries = new Map();
+  const bodyIsUpdate = body && (body.update === true || body.mode === "update" || body.import_mode === "update"
+    || (Array.isArray(body.items) && body.items.some((it) => it && (it.update === true || it._update === true || it.mode === "update"))));
+  if (bodyIsUpdate) {
+    try {
+      await ensureColumns(env, LEAD_EXTRA);
+      const snap = await env.DB.prepare(`SELECT id, lead_library FROM crm_leads`).all();
+      for (const r of snap.results || []) preUpdateLibraries.set(r.id, String(r.lead_library || ""));
+    } catch {}
+  }
   await ensureLeadLibraries(env, true);
   const currentUser = (context.data && context.data.user) || CRM_USERS[0];
   const defaultSource = cleanStr(body && body.source, 60) || "manual";
@@ -1043,6 +1055,10 @@ export async function onRequestPost(context) {
   const targetCount = Number(body && body.targetCount) || 0;
 
   let inserted = 0;
+  let updated = 0;
+  let updateNotFound = 0;
+  const updatedIds = [];
+  const updateNotFoundCompanies = [];
   let skipped = 0;
   let filteredLowScore = 0;
   let filteredBelowKey = 0;
@@ -1054,19 +1070,31 @@ export async function onRequestPost(context) {
 
   try {
     // Load existing emails & hosts once for fast, accurate global dedupe
-    const existingRes = await env.DB.prepare(`SELECT lower(email) AS email, website, company, country FROM crm_leads`).all();
+    // 深挖补全更新要按 email/company 匹配存量并合并字段，一并把可补全列读出来
+    const existingRes = await env.DB.prepare(
+      `SELECT id, company, contact, contact_title, email, phone, whatsapp, website, country, language, business_type, product_tags, source, muse_channel, status, quality_grade, company_size, employee_range, size_basis, customs_import_count_12m, customs_last_import_at, customs_source, customs_status, lead_library, lead_library_manual, upstream_partners, downstream_customers, customs_origin_countries, customs_main_suppliers, customs_volume, customs_detail, legal_representative, key_person_name, key_person_title, key_person_email, key_person_phone, key_person_source, key_person_status, key_person_note, channel_verdict, channel_basis, channel_confidence, breakthrough_score, has_own_factory, imports_from_china, pain_points, breakthrough_notes, email_count, last_emailed_at, notes FROM crm_leads`
+    ).all();
     const existingEmails = new Set();
     const existingHosts = new Set();
     const existingCompanyCountry = new Set();
     const companyKey = (company, country) => `${String(company || "").trim().toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, "")}|${String(country || "").trim().toLowerCase()}`;
+    const existingByEmail = new Map();
+    const existingByCompany = new Map();
     for (const row of existingRes.results || []) {
-      if (row.email) existingEmails.add(row.email);
+      const rowEmail = String(row.email || "").trim().toLowerCase();
+      if (rowEmail) { existingEmails.add(rowEmail); existingByEmail.set(rowEmail, row); }
       if (row.website) {
         const h = extractHost(row.website);
         if (h) existingHosts.add(h);
       }
-      if (row.company) existingCompanyCountry.add(companyKey(row.company, row.country));
+      if (row.company) {
+        existingCompanyCountry.add(companyKey(row.company, row.country));
+        const ck = companyKey(row.company, "");
+        if (!existingByCompany.has(ck)) existingByCompany.set(ck, []);
+        existingByCompany.get(ck).push(row);
+      }
     }
+    const bodyUpdateMode = body && (body.update === true || body.mode === "update" || body.import_mode === "update");
 
     for (const raw of rawList) {
       if (!raw || typeof raw !== "object") { skipped += 1; continue; }
@@ -1122,6 +1150,134 @@ export async function onRequestPost(context) {
       const importsFromChina = normalizeTriState(raw.imports_from_china ?? raw.importsFromChina);
       const painPoints = cleanStr(raw.pain_points || raw.painPoints, 1000);
       const breakthroughNotes = cleanStr(raw.breakthrough_notes || raw.breakthroughNotes, 1000);
+
+      // 深挖补全更新（2026-12-10 用户定）：条目带 update 标记（或整批 update/mode=update）时，
+      // 按 email 优先、company（+country，如提供）次之匹配存量，只合并补全字段：
+      // 不新建、不改发信状态/跟进/负责人/库归属，空值不覆盖已有值，notes/info_sources 并入去重；
+      // 显式修正用 clear_email / clear_key_person_email / clear_fields:["email",...]，或 new_email 换邮箱。
+      // 匹配不到只计数汇报，绝不顺手新建（避免深挖文件把已清理客户又塞回来）。
+      const isUpdateItem = bodyUpdateMode || raw.update === true || raw._update === true
+        || raw.mode === "update" || raw.import_mode === "update";
+      if (isUpdateItem) {
+        let target = email ? existingByEmail.get(email) : null;
+        if (!target) {
+          const cands = existingByCompany.get(companyKey(company, "")) || [];
+          const filtered = country
+            ? cands.filter((r) => String(r.country || "").trim().toLowerCase() === country.toLowerCase())
+            : cands;
+          if (filtered.length === 1) target = filtered[0];
+        }
+        if (!target) {
+          updateNotFound += 1;
+          updateNotFoundCompanies.push(company);
+          continue;
+        }
+        const merged = { ...target };
+        const putText = (col, val) => { if (String(val || "").trim()) merged[col] = val; };
+        putText("contact", contact); putText("contact_title", contactTitle);
+        putText("phone", phone); putText("whatsapp", whatsapp);
+        putText("website", website); putText("country", country);
+        putText("business_type", businessType); putText("product_tags", productTags);
+        putText("employee_range", employeeRange); putText("size_basis", sizeBasis);
+        putText("customs_last_import_at", customsLastImportAt);
+        putText("customs_source", customsSource);
+        putText("upstream_partners", upstreamPartners);
+        putText("downstream_customers", downstreamCustomers);
+        putText("customs_origin_countries", customsOriginCountries);
+        putText("customs_main_suppliers", customsMainSuppliers);
+        putText("customs_volume", customsVolume);
+        putText("customs_detail", customsDetail);
+        putText("legal_representative", legalRepresentative);
+        putText("key_person_name", keyPersonName);
+        putText("key_person_title", keyPersonTitle);
+        putText("key_person_email", keyPersonEmail);
+        putText("key_person_phone", keyPersonPhone);
+        putText("key_person_note", keyPersonNote);
+        putText("channel_basis", channelBasis);
+        putText("pain_points", painPoints);
+        putText("breakthrough_notes", breakthroughNotes);
+        // 枚举/三态：只有明确结论才覆盖，unknown/unchecked 不冲掉已核实值
+        if (companySize !== "unknown") merged.company_size = companySize;
+        if (customsStatus !== "unchecked") merged.customs_status = customsStatus;
+        if (raw.customs_import_count_12m !== undefined || raw.customsImportCount12m !== undefined || raw.customs_count !== undefined) {
+          if (customsCount >= 0) merged.customs_import_count_12m = customsCount;
+        }
+        if (channelVerdict !== "unknown") merged.channel_verdict = channelVerdict;
+        if (channelConfidence) merged.channel_confidence = channelConfidence;
+        if (hasOwnFactory !== "unknown") merged.has_own_factory = hasOwnFactory;
+        if (importsFromChina !== "unknown") merged.imports_from_china = importsFromChina;
+        if (keyPersonStatus !== "unchecked") merged.key_person_status = keyPersonStatus;
+        if (merged.key_person_name) merged.key_person_status = "found";
+        // notes / info_sources 并入去重（信息来源统一并到 key_person_source，前端折叠展示）
+        const mergeAppend = (existing, addition, sep, max) => {
+          const cur = String(existing || "").trim();
+          const add = String(addition || "").trim();
+          if (!add) return cur;
+          if (!cur) return add.slice(0, max);
+          const parts = cur.split(sep).map((x) => x.trim()).filter(Boolean);
+          for (const piece of add.split(sep).map((x) => x.trim()).filter(Boolean)) {
+            if (!parts.includes(piece) && !cur.includes(piece)) parts.push(piece);
+          }
+          return parts.join(sep).slice(0, max);
+        };
+        merged.notes = mergeAppend(target.notes, notes, "；", 2000);
+        merged.key_person_source = mergeAppend(
+          mergeAppend(target.key_person_source, keyPersonSource, " ; ", 2000),
+          cleanStr(raw.info_sources || raw.infoSources, 2000), " ; ", 2000);
+        // 邮箱显式修正：clear_email 清空未验证邮箱（如聚合站猜的）；new_email 换新邮箱；
+        // 按公司匹配且条目邮箱与存量不同、又不与别家冲突时，视为补全到的正确邮箱一并更新。
+        const clearFields = new Set(Array.isArray(raw.clear_fields) ? raw.clear_fields.map(String) : []);
+        if (raw.clear_email === true) clearFields.add("email");
+        if (raw.clear_key_person_email === true) clearFields.add("key_person_email");
+        const CLEARABLE = ["email", "key_person_email", "key_person_phone", "phone", "whatsapp", "website", "contact", "contact_title", "key_person_name", "key_person_title"];
+        for (const col of CLEARABLE) if (clearFields.has(col)) merged[col] = "";
+        const newEmail = normalizeEmail(raw.new_email || raw.newEmail);
+        const candidateEmail = newEmail || (email && email !== String(target.email || "").toLowerCase() ? email : "");
+        if (candidateEmail && !clearFields.has("email")) {
+          const holder = existingByEmail.get(candidateEmail);
+          if (!holder || holder.id === target.id) merged.email = candidateEmail;
+        }
+        // 重算分数落库（突破分）；库归属不改：关键库的打手动标记防补全后分数波动被降级，
+        // 已发信库靠发信状态天然保留，status/next_follow_at/owner 一律不动。
+        const reEvaluated = evaluateLeadQuality(merged);
+        merged.breakthrough_score = reEvaluated.breakthrough_score;
+        const snapshotLibrary = preUpdateLibraries.get(target.id);
+        const keepLibrary = snapshotLibrary !== undefined && snapshotLibrary !== ""
+          ? normalizeLeadLibrary(snapshotLibrary, target.status)
+          : normalizeLeadLibrary(target.lead_library, target.status);
+        const keepKeyManual = keepLibrary === "key"
+          ? 1 : Number(target.lead_library_manual || 0);
+        await env.DB.prepare(
+          `UPDATE crm_leads SET contact=?, contact_title=?, email=?, phone=?, whatsapp=?, website=?, country=?, business_type=?, product_tags=?, company_size=?, employee_range=?, size_basis=?, customs_import_count_12m=?, customs_last_import_at=?, customs_source=?, customs_status=?, lead_library=?, lead_library_manual=?, upstream_partners=?, downstream_customers=?, customs_origin_countries=?, customs_main_suppliers=?, customs_volume=?, customs_detail=?, legal_representative=?, key_person_name=?, key_person_title=?, key_person_email=?, key_person_phone=?, key_person_source=?, key_person_status=?, key_person_note=?, channel_verdict=?, channel_basis=?, channel_confidence=?, breakthrough_score=?, has_own_factory=?, imports_from_china=?, pain_points=?, breakthrough_notes=?, notes=?, updated_at=datetime('now') WHERE id=?`
+        ).bind(
+          merged.contact || "", merged.contact_title || "", merged.email || "", merged.phone || "", merged.whatsapp || "",
+          merged.website || "", merged.country || "", merged.business_type || "", merged.product_tags || "",
+          merged.company_size || "unknown", merged.employee_range || "", merged.size_basis || "",
+          Number(merged.customs_import_count_12m ?? -1), merged.customs_last_import_at || "", merged.customs_source || "",
+          merged.customs_status || "unchecked", keepLibrary, keepKeyManual,
+          merged.upstream_partners || "", merged.downstream_customers || "", merged.customs_origin_countries || "",
+          merged.customs_main_suppliers || "", merged.customs_volume || "", merged.customs_detail || "",
+          merged.legal_representative || "", merged.key_person_name || "", merged.key_person_title || "",
+          merged.key_person_email || "", merged.key_person_phone || "", merged.key_person_source || "",
+          merged.key_person_status || "unchecked", merged.key_person_note || "",
+          merged.channel_verdict || "unknown", merged.channel_basis || "", merged.channel_confidence || "",
+          merged.breakthrough_score, merged.has_own_factory || "unknown", merged.imports_from_china || "unknown",
+          merged.pain_points || "", merged.breakthrough_notes || "", merged.notes || "", target.id
+        ).run();
+        updated += 1;
+        updatedIds.push(target.id);
+        // 同步内存索引，后续条目匹配/去重用最新值
+        const oldEmail = String(target.email || "").toLowerCase();
+        if (oldEmail && oldEmail !== String(merged.email || "").toLowerCase()) {
+          existingByEmail.delete(oldEmail); existingEmails.delete(oldEmail);
+        }
+        if (merged.email) {
+          existingByEmail.set(String(merged.email).toLowerCase(), merged);
+          existingEmails.add(String(merged.email).toLowerCase());
+        }
+        Object.assign(target, merged);
+        continue;
+      }
 
       // Deduplicate globally across all owners by email or normalized website host (if no email or same host with generic email)
       if (email && existingEmails.has(email)) {
@@ -1210,7 +1366,7 @@ export async function onRequestPost(context) {
 
     const avgScore = inserted > 0 ? Math.round(scoreSum / inserted) : 0;
 
-    if (defaultSource === "muse" && (inserted > 0 || skipped > 0 || filteredLowScore > 0 || filteredBelowKey > 0 || filteredCompetitor > 0)) {
+    if (defaultSource === "muse" && (inserted > 0 || updated > 0 || skipped > 0 || filteredLowScore > 0 || filteredBelowKey > 0 || filteredCompetitor > 0)) {
       try {
         await env.DB.prepare(
           `INSERT INTO crm_muse_runs (operator, target_market, target_count, min_score, inserted, skipped, filtered_low_score, avg_score, channel_breakdown)
@@ -1226,6 +1382,10 @@ export async function onRequestPost(context) {
     return jsonResponse({
       ok: true,
       inserted,
+      updated,
+      updateNotFound,
+      updatedIds,
+      updateNotFoundCompanies,
       skipped,
       filteredLowScore,
       filteredBelowKey,
