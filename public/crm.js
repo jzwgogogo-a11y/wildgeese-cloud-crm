@@ -1075,7 +1075,7 @@ ${section("⑥ 评分拆解（综合 " + (lead.composite_score ?? "—") + " 分
             btRows,
             row("现成痛点", esc(lead.pain_points), "暂无证据（起订量/补单/交期/品类缺口，查到写进编辑补录）"),
             row("是否从中国进口", esc(TRI_LABEL[lead.imports_from_china] || "未知（待核实）")),
-            row("是否有自有工厂", esc(lead.has_own_factory === "yes" ? "有（基本不外采，突破分已大幅压低）" : lead.has_own_factory === "no" ? "无（靠外采）" : "未知（待核实）")),
+            row("是否有自有工厂", esc(lead.has_own_factory === "yes" ? "有（不封顶突破分；外包不明中性基线不扣分，明确纯自产才低分）" : lead.has_own_factory === "no" ? "无（靠外采）" : "未知（待核实）")),
             row("突破依据备注", esc(lead.breakthrough_notes), "暂无"),
             `<div style="font-size:13px;font-weight:700;color:#1e3a8a;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:6px 10px;margin:10px 0 4px">价值评分 ${lead.quality_score || 0}/100（客户值多少钱 · 静态 ${lead.static_score || 0}/80 + 互动 ${lead.engage_score || 0}/20）</div>`,
             breakdownRows || row("评分", "", "暂无")
@@ -1770,7 +1770,7 @@ ${section("⑥ 评分拆解（综合 " + (lead.composite_score ?? "—") + " 分
             <div style="margin-top:10px"><label style="font-size:12px;color:#6b7280">下游客户 / 分销渠道</label><textarea class="crm-ta" id="f-downstream" rows="2" placeholder="他的客户、分销商、零售渠道、终端行业">${esc(d.downstream_customers || "")}</textarea></div>
             <div style="margin-top:12px;font-size:13px;font-weight:700;color:#7c2d12">突破可能性信息（改完保存自动重算突破分${d.breakthrough_score != null ? "，当前 " + d.breakthrough_score + " 分" : ""}）</div>
             <div class="crm-grid-2" style="gap:10px;margin-top:8px">
-              <div><label style="font-size:12px;color:#6b7280">是否有自有工厂（有=基本不外采，突破分大幅压低）</label>
+              <div><label style="font-size:12px;color:#6b7280">是否有自有工厂（有工厂不封顶；外包不明不扣分，纯自产才低分）</label>
                 <select class="crm-in" id="f-own-factory"><option value="unknown" ${(d.has_own_factory || "unknown") === "unknown" ? "selected" : ""}>未知（待核实）</option><option value="yes" ${d.has_own_factory === "yes" ? "selected" : ""}>有自有工厂</option><option value="no" ${d.has_own_factory === "no" ? "selected" : ""}>无自有工厂（靠外采）</option></select></div>
               <div><label style="font-size:12px;color:#6b7280">是否从中国进口 / 有中国供应商</label>
                 <select class="crm-in" id="f-imports-china"><option value="unknown" ${(d.imports_from_china || "unknown") === "unknown" ? "selected" : ""}>未知（待核实）</option><option value="yes" ${d.imports_from_china === "yes" ? "selected" : ""}>是（接受中国供应链）</option><option value="no" ${d.imports_from_china === "no" ? "selected" : ""}>否（只买本地/欧洲货）</option></select></div>

@@ -225,7 +225,10 @@ function inferTags(row) {
  *   决策人级别改：不一定非得董事长，采购/产品/供应链等关键岗位与老板同为最高档。
  *   2026-12-10 晚公平性调整（用户确认）：突破分中国供应链改「有证据加分、无证据不扣分」；
  *   产品分改品类对口度而非数量；取消市场完整 3 分并入产品；泛邮箱与直达差距再缩到 2 分。
- *   自有工厂封顶暂不改（等用户理解后定）。
+ *   自有工厂改革（2026-12-10 晚用户定）：取消突破分 40 硬封顶（占比太多）。对外贴牌客户
+ *   不会公开说贴牌、证据找不准——有工厂但外包情况不明按中性基线计分，不假设不外包、
+ *   不扣分；只有明确纯自产/拒绝外包才低分；有中国采购/进口/产品线远超自有产能等间接
+ *   证据才加分。品牌商有工厂 ≠ 同行，同行判定才封顶。
  *   联系 15 / 决策人 8 / 产品 31 / 渠道 18 / 规模 8（静态仍 80，海关 0，无市场分）。
  *   1. 联系可达性（15）：邮箱分档（直达 11 / 采购 10 / 泛邮箱 9 / 免费 4，直达与泛邮箱只差 2 分——
  *      欧洲/东南亚习惯用 info@，不因邮箱习惯重罚对口客户）
@@ -304,7 +307,10 @@ const fmtPts = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0
 // 构成：体量合适度 30（中型最高、太大明显压低——优先不找太大客户）
 //     + 现成痛点 25（起订量/补单/交期/品类缺口，有证据才加分，无证据给基线、不编造）
 //     + 中国供应链接受度 25（有证据加分、无证据不扣分：实证从中国进口 25、无证据中性基线 18、
-//       明确只买本地/拒绝中国供应链才低分 6；有自有工厂封顶暂不改，等用户定）
+//       明确只买本地/拒绝中国供应链才低分 6；自有工厂不封顶总分：贴牌客户不公开说贴牌、
+//       证据找不准，有工厂但外包不明按中性基线 18 不扣分；中国进口实证 25、外包/间接证据
+//       （产品线远超自有产能、多产地标注等）20；只有明确纯自产/拒绝外包才最低 2。
+//       品牌商有工厂不是同行，同行判定才封顶）
 //     + 决策人可达性 20（直达老板/采购负责人最高，只有泛邮箱最低）。
 // 认证与定制匹配暂时不计入（用户明确）。证据不足时按已有字段估算并标 estimated，待核实。
 export function normalizeTriState(val) {
@@ -319,6 +325,13 @@ const OWN_FACTORY_YES_RE = /(自有工厂|own (factory|production|manufacturing)
 const OWN_FACTORY_NO_RE = /(无工厂|没有工厂|no (own )?factory|without (own )?factory|无自有工厂|不设工厂)/i;
 const IMPORTS_CHINA_YES_RE = /(从中国进口|中国进口|进口自中国|imports? from china|imported from china|china supplier|中国供应商|中国代工|made in china 采购|源头工厂采购)/i;
 const IMPORTS_CHINA_NO_RE = /(只买本地|仅本地采购|只采购本地|local sourcing only|european sourcing only|只买欧洲|仅欧洲采购|不从中国进口)/i;
+// 自有工厂改革（2026-12-10 晚用户定）：有工厂不等于不外采。对外贴牌客户不会公开说贴牌，
+// 证据找不准——外包情况不明按中性基线、不假设不外包不扣分；只有明确纯自产/拒绝外包才
+// 低分；加分认实证与间接证据（外包生产/委托制造/贴牌采购/中国采购/进口记录/产品线远超
+// 自有产能/多产地标注），「OEM贴牌机会」这类推测措辞不算证据、不加分。
+const OUTSOURCE_YES_RE = /(外包生产|外包制造|部分外包|委托生产|委托制造|代工生产|贴牌采购|贴牌生产|外协生产|outsourc\w*\s+(production|manufacturing)|contract\s+manufactur\w*|private[\s-]?label\s+(sourc\w*|production|manufactur\w*)|sourc\w*\s+from\s+(china|asia)|中国采购|采购自中国|中国供应商|china\s+supplier|从中国进口|中国进口|进口自中国|中国代工|中国工厂生产|产品线远超|品类远超|产能不匹配|产能不足以|多产地|多个产地|产地标注|made\s+in\s+(multiple|several)|multiple\s+(countries\s+of\s+)?origin)/i;
+// 纯自产、明确不外包/拒绝外包：该维最低（但仍不封顶突破总分）
+const NO_OUTSOURCE_RE = /(纯自产|全部自产|全自产|自产自销|不外包|无外包|从不外包|明确不外包|拒绝外包|in-?house\s+only|all\s+(production|manufacturing)\s+in-?house|100%\s*(in-?house|own\s+production))/i;
 const PAIN_RE = /(起订量|moq|最小起订|补单|小批量|交期|lead time|品类缺口|缺(阻燃|反光|防雨|fr)|没有(阻燃|反光|防雨)|断货|缺货|供应商(问题|不稳定|涨价)|成本压力|价格压力)/i;
 
 function employeeRangeBounds(rangeText) {
@@ -386,11 +399,29 @@ export function evaluateBreakthrough(row, ctx = {}) {
   else if (painInferred) { painPts = 18; painBasis = "备注中提到起订/补单/交期/品类缺口等线索，待核实确认"; }
   else { painPts = 10; painBasis = "暂无痛点证据，给基线分（不编造），搜客/跟进时留意起订量、补单、交期、品类缺口"; }
 
-  // 3. 中国供应链接受度 (25)
+  // 3. 中国供应链接受度 (25)：自有工厂不再封顶突破总分（2026-12-10 晚用户定，原 40 硬封顶
+  // 占比太多）；外包不明中性基线不扣分，明确纯自产/拒绝外包才低分，间接证据才加分。
+  // 品牌商有工厂 ≠ 同行制造商——同行靠渠道判定封顶（价值 44/突破 25）。
+  const hasOutsourceTrace = OUTSOURCE_YES_RE.test(evidenceText) || /china|中国/i.test(originText);
+  const noOutsource = NO_OUTSOURCE_RE.test(evidenceText);
   let chinaPts, chinaBasis;
-  if (hasOwnFactory === "yes") { chinaPts = 2; chinaBasis = `${ownFactoryBasis}，基本不外采，大幅压低`; }
-  else if (importsFromChina === "yes") { chinaPts = 25; chinaBasis = `${importsBasis}，接受中国供应链，切换成本低`; }
-  else if (importsFromChina === "no") { chinaPts = 6; chinaBasis = `${importsBasis}，明确拒绝/只买本地，切换到中国供应难度大`; }
+  if (importsFromChina === "no") { chinaPts = 6; chinaBasis = `${importsBasis}，明确拒绝/只买本地，切换到中国供应难度大`; }
+  else if (hasOwnFactory === "yes" && noOutsource && !hasOutsourceTrace && importsFromChina !== "yes") {
+    chinaPts = 2; chinaBasis = `${ownFactoryBasis}，且记录为纯自产/明确不外包，本维最低（不封顶突破总分）`;
+  }
+  else if (importsFromChina === "yes") {
+    chinaPts = 25;
+    chinaBasis = hasOwnFactory === "yes"
+      ? `${ownFactoryBasis}，但${importsBasis}——有工厂也外采/贴牌，按证据正常计分、不封顶`
+      : `${importsBasis}，接受中国供应链，切换成本低`;
+  }
+  else if (hasOwnFactory === "yes" && hasOutsourceTrace) {
+    chinaPts = 20; chinaBasis = `${ownFactoryBasis}，但有外包/贴牌/中国采购或间接证据（产品线远超自有产能/多产地标注等），按证据档加分、不封顶（中国进口实证补齐可到 25）`;
+  }
+  else if (hasOwnFactory === "yes") {
+    // 贴牌客户不公开说贴牌、证据找不准：外包不明按中性基线，不假设不外包、不扣分
+    chinaPts = 18; chinaBasis = `${ownFactoryBasis}，外包情况不明（贴牌客户不公开说贴牌、证据找不准），按中性基线计分、不扣分不封顶；只有明确纯自产/拒绝外包才低分`;
+  }
   else if (verdict === "importer_wholesaler" || Number(row.customs_import_count_12m) > 0) {
     chinaPts = 20; chinaBasis = "进口商/有进口记录，来源国待确认，大概率接受进口供应链";
   } else if (hasOwnFactory === "no") { chinaPts = 20; chinaBasis = "无自有工厂、靠外采；无中国进口证据不扣分，给中性偏高基线"; }
@@ -414,8 +445,8 @@ export function evaluateBreakthrough(row, ctx = {}) {
   else { reachPts = 2; reachBasis = "缺邮箱，暂时够不着"; }
 
   let total = Math.round(sizePts + painPts + chinaPts + reachPts);
-  if (hasOwnFactory === "yes") total = Math.min(total, 40); // 有自有工厂封顶
-  if (verdict === "competitor") total = Math.min(total, 25); // 同行不是客户
+  // 自有工厂不再封顶突破总分（2026-12-10 晚用户定）：只在中国供应链维度内扣分（见上）。
+  if (verdict === "competitor") total = Math.min(total, 25); // 同行制造商不是客户（渠道判定封顶，与品牌商有工厂区分）
   const estimated = hasOwnFactory === "unknown" || importsFromChina === "unknown" || ((!painPoints || painNoEvidence) && !painInferred) || (!bounds && sizeLabel === "unknown");
   return {
     breakthrough_score: total,
