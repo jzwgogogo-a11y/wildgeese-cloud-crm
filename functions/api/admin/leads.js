@@ -604,6 +604,7 @@ export async function onRequestGet(context) {
       total: allRows.length,
       newCount: 0,
       emailedCount: 0,
+      sentCount: 0,
       repliedCount: 0,
       bouncedCount: 0,
       dueFollowCount: 0,
@@ -614,6 +615,7 @@ export async function onRequestGet(context) {
     const countryMap = {};
     const channelMap = {};
     for (const r of allRows) {
+      if (Number(r.email_count) > 0) stats.sentCount += 1;
       if (r.status === "new") stats.newCount += 1;
       else if (r.status === "emailed") stats.emailedCount += 1;
       else if (r.status === "bounced") stats.bouncedCount += 1;

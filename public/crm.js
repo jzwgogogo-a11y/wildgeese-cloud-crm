@@ -71,7 +71,7 @@
     { value: "reflective workwear", label: "反光工作服" }
   ];
   const INDUSTRY_PRESETS = ["劳保用品", "工业制造", "建筑施工", "物流仓储", "能源化工", "市政环卫"];
-  const CUSTOMER_TYPE_OPTIONS = ["劳保分销商", "品牌商", "终端采购"];
+  const CUSTOMER_TYPE_OPTIONS = ["劳保分销商", "品牌商", "终端采购", "重要决策人"];
   const DEFAULT_PRODUCT_KEYWORDS = "hi-vis vest, hi-vis jacket, hi-vis hoodie, hi-vis rainwear, FR workwear";
   const DEFAULT_INDUSTRY = "劳保用品";
 
@@ -152,6 +152,12 @@
       ? crmState.museCustomerTypes.filter((t) => CUSTOMER_TYPE_OPTIONS.includes(t))
       : [];
     return list.length ? list : [...CUSTOMER_TYPE_OPTIONS];
+  }
+
+  // 目标市场可多选：museTarget 存逗号分隔字符串，兼容旧的单选值
+  function getMuseTargets() {
+    const list = String(crmState.museTarget || "").split(/[,，、;；]/).map((t) => t.trim()).filter(Boolean);
+    return list.length ? [...new Set(list)] : ["Germany"];
   }
 
   function esc(s) {
@@ -424,7 +430,6 @@
     const root = document.getElementById("crm");
     if (!root) return;
     const s = crmState.stats;
-    const saCount = s.qualitySACount != null ? s.qualitySACount : (s.qualityACount || 0);
     const isAllActive = !crmState.qualityFilter && !crmState.statusFilter && !crmState.dueOnly;
 
     root.innerHTML = `
@@ -450,16 +455,16 @@
           <div class="stat-v"><span>${s.total}</span><small>家</small></div>
         </div>
         <div class="stat">
-          <div class="stat-l">★ S/A 级重点客户</div>
-          <div class="stat-v"><span style="color:#b45309">${saCount}</span><small>家</small></div>
+          <div class="stat-l">关键线索</div>
+          <div class="stat-v"><span style="color:#b45309">${s.keyCount || 0}</span><small>家</small></div>
         </div>
         <div class="stat">
-          <div class="stat-l">待发首封</div>
-          <div class="stat-v"><span style="color:#1d4ed8">${s.newCount || 0}</span><small>家</small></div>
+          <div class="stat-l">已发线索</div>
+          <div class="stat-v"><span style="color:#1d4ed8">${s.sentCount != null ? s.sentCount : ((s.emailedCount || 0) + (s.repliedCount || 0) + (s.bouncedCount || 0))}</span><small>家</small></div>
         </div>
         <div class="stat">
-          <div class="stat-l">今日待跟进</div>
-          <div class="stat-v"><span style="color:${s.dueFollowCount > 0 ? "#dc2626" : "#111827"}">${s.dueFollowCount || 0}</span><small>家</small></div>
+          <div class="stat-l">线索回信</div>
+          <div class="stat-v"><span style="color:${s.repliedCount > 0 ? "#15803d" : "#111827"}">${s.repliedCount || 0}</span><small>家</small></div>
         </div>
       </div>
 
@@ -972,7 +977,8 @@
   }
 
   function renderMuseTab(container) {
-    const target = crmState.museTarget || "Germany";
+    const targets = getMuseTargets();
+    const target = targets.join(", ");
     const count = getMuseTargetCount();
     const minScore = getMuseMinScore();
     const productKeywords = getMuseProductKeywords();
@@ -998,9 +1004,10 @@
       || senders.find((x) => x.user_id === crmState.currentUser.id)
       || senders[0] || null;
 
-    const chEntries = Object.entries(crmState.channelStats || {}).sort((a, b) => b[1] - a[1]);
+    const chEntries = Object.entries(crmState.channelStats || {}).filter(([k]) => k !== "migration").sort((a, b) => b[1] - a[1]);
     const chTotal = chEntries.reduce((acc, [, v]) => acc + v, 0) || 1;
-    const effHtml = (crmState.channelEffectiveness || []).length ? `<table style="margin-bottom:12px"><thead><tr><th>途径</th><th>入库</th><th>已发信</th><th>已回复</th><th>回复率</th><th>高意向</th><th>成交</th></tr></thead><tbody>${crmState.channelEffectiveness.map((m) => `<tr><td>${esc(CHANNEL_LABEL[m.channel] || m.channel)}</td><td>${m.total}</td><td>${m.emailed}</td><td>${m.replied}</td><td><b>${m.replyRate}%</b></td><td>${m.qualified} (${m.qualifiedRate}%)</td><td>${m.won} (${m.wonRate}%)</td></tr>`).join("")}</tbody></table><div style="font-size:11px;color:#6b7280;margin-bottom:10px">历史转化供下次搜客配比参考：回复率高的途径可加大占比。</div>` : "";
+    const effRows = (crmState.channelEffectiveness || []).filter((m) => m.channel !== "migration");
+    const effHtml = effRows.length ? `<table style="margin-bottom:12px"><thead><tr><th>途径</th><th>入库</th><th>已发信</th><th>已回复</th><th>回复率</th><th>高意向</th><th>成交</th></tr></thead><tbody>${effRows.map((m) => `<tr><td>${esc(CHANNEL_LABEL[m.channel] || m.channel)}</td><td>${m.total}</td><td>${m.emailed}</td><td>${m.replied}</td><td><b>${m.replyRate}%</b></td><td>${m.qualified} (${m.qualifiedRate}%)</td><td>${m.won} (${m.wonRate}%)</td></tr>`).join("")}</tbody></table><div style="font-size:11px;color:#6b7280;margin-bottom:10px">历史转化供下次搜客配比参考：回复率高的途径可加大占比。</div>` : "";
     const chBarsHtml = effHtml + (chEntries.length
       ? chEntries.map(([k, v]) => {
           const pct = Math.round((v / chTotal) * 100);
@@ -1018,20 +1025,16 @@
       <div class="crm-card" style="margin-bottom:14px">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px">
           <div>
-            <h3>自动搜客 <span class="crm-h-note">Muse 多途径融合</span></h3>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button type="button" class="crm-btn primary" id="copy-muse-prompt">一键复制全自动指令</button>
-            <button type="button" class="crm-btn" id="open-import-from-muse">手动导入 JSON</button>
+            <h3>自动搜客</h3>
           </div>
         </div>
 
         <div class="crm-cfg-row">
           <div class="crm-cfg-group crm-cfg-span-4">
-            <span class="crm-cfg-label">1. 目标市场 / 国家</span>
-            <input class="crm-in" id="muse-target-in" value="${esc(target)}" placeholder="例如：Germany / 欧盟德语区 / 中东海湾" />
+            <span class="crm-cfg-label">1. 目标市场 / 国家（可多选）</span>
+            <input class="crm-in" id="muse-target-in" value="${esc(target)}" placeholder="可多选，多个市场用逗号分隔，如：Germany, USA & Canada" />
             <div style="display:flex;gap:4px;flex-wrap:wrap">
-              ${MARKET_PRESETS.map((m) => `<button type="button" class="crm-qchip ${target === m ? "on" : ""}" style="padding:2px 8px;font-size:11px" data-market-preset="${esc(m)}">${esc(m)}</button>`).join("")}
+              ${MARKET_PRESETS.map((m) => `<button type="button" class="crm-qchip ${targets.includes(m) ? "on" : ""}" style="padding:2px 8px;font-size:11px" data-market-preset="${esc(m)}">${esc(m)}</button>`).join("")}
             </div>
           </div>
 
@@ -1156,12 +1159,16 @@
     `;
 
     document.getElementById("muse-target-in").addEventListener("change", (e) => {
-      crmState.museTarget = e.target.value.trim() || "Germany";
+      const list = e.target.value.split(/[,，、;；]/).map((t) => t.trim()).filter(Boolean);
+      crmState.museTarget = [...new Set(list)].join(", ") || "Germany";
       renderCrm();
     });
     container.querySelectorAll("[data-market-preset]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        crmState.museTarget = btn.dataset.marketPreset;
+        const m = btn.dataset.marketPreset;
+        const list = getMuseTargets();
+        const next = list.includes(m) ? list.filter((x) => x !== m) : [...list, m];
+        crmState.museTarget = next.length ? next.join(", ") : "Germany";
         renderCrm();
       });
     });
@@ -1247,30 +1254,6 @@
         renderCrm();
       });
     });
-    document.getElementById("copy-muse-prompt").addEventListener("click", async () => {
-      try {
-        // 完整指令由后端生成，前端只传配置参数，不展示完整提示词
-        const res = await apiJson("/api/admin/muse-prompt", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            target,
-            count,
-            minScore,
-            productKeywords,
-            industry,
-            customerTypes,
-            senderUserId: selectedSender ? selectedSender.user_id : crmState.currentUser.id
-          })
-        });
-        await navigator.clipboard.writeText(res.prompt || "");
-        const senderEmail = (res.summary && res.summary.senderEmail) || (selectedSender && selectedSender.sender_email) || "";
-        toast(`已复制 Muse 融合指令（${target} · ${industry} · ${customerTypes.join("/")} · 产品词：${productKeywords} · 发件邮箱：${senderEmail} · 净增 ${count} 家 · ≥${minScore}分）`);
-      } catch (e) {
-        toast("生成指令失败：" + e.message, true);
-      }
-    });
-    document.getElementById("open-import-from-muse").addEventListener("click", openImportModal);
   }
 
   async function renderSettingsTab(container) {
@@ -1332,10 +1315,10 @@
         <div class="crm-card" style="max-width:620px;margin-top:14px">
           <h3>开发信模板（可编辑，留空用默认）</h3>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px" id="tpl-placeholders">
-            ${[["{personalized_intro}","个性化开场句（按客户类型+产品+国家自动生成）"],["{company}","公司"],["{contact}","联系人"],["{contact_title}","联系人职位"],["{country}","国家"],["{customer_type}","客户类型"],["{business_type}","业务类型原文"],["{products}","客户经营/匹配产品"],["{product_tags}","品类标签"],["{website}","客户官网域名"],["{source}","获客途径"],["{notes}","备注"],["{owner}","负责人"],["{greeting}","称呼"],["{sender_name}","署名"]].map(([ph,label]) => `<button type="button" class="crm-btn" data-tpl-ph="${ph}" title="${label}" style="font-size:12px;padding:4px 8px">${ph} ${label}</button>`).join("")}
+            ${[["{personalized_intro}","个性化开场句（按客户类型+产品+国家自动生成）"],["{company}","公司"],["{contact}","联系人"],["{contact_title}","联系人职位"],["{country}","国家"],["{customer_type}","客户类型"],["{business_type}","业务类型原文"],["{products}","客户经营/匹配产品"],["{product_tags}","品类标签"],["{website}","客户官网域名"],["{source}","获客途径"],["{notes}","备注"],["{owner}","负责人"],["{greeting}","称呼"],["{warm_greeting}","温暖问候（按客户时区/星期/节日自动生成）"],["{sender_name}","署名"]].map(([ph,label]) => `<button type="button" class="crm-btn" data-tpl-ph="${ph}" title="${label}" style="font-size:12px;padding:4px 8px">${ph} ${label}</button>`).join("")}
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-            <select class="crm-in" id="tpl-stage" style="width:auto"><option value="intro">首封破冰</option><option value="followup">3天跟进</option><option value="sample">样品与报价推进</option></select>
+            <select class="crm-in" id="tpl-stage" style="width:auto"><option value="intro">首封破冰</option><option value="followup">3天跟进</option><option value="sample">样品推进</option></select>
             <select class="crm-in" id="tpl-lang" style="width:auto">${Object.entries(LANG_LABEL).map(([k,v]) => `<option value="${k}">${v}</option>`).join("")}</select>
           </div>
           <input class="crm-in" id="tpl-subject" placeholder="主题（留空用默认）" style="margin-bottom:8px" />
@@ -1351,7 +1334,7 @@
             <div style="font-weight:600;margin-bottom:8px" id="tpl-preview-subject"></div>
             <div style="white-space:pre-wrap;font-size:13px;line-height:1.6" id="tpl-preview-body"></div>
           </div>
-          ${(crmState.templateStats || []).length ? `<div style="margin-top:14px;font-size:12px;color:#4b5563"><b>各场景回复率</b>（台账统计）：${crmState.templateStats.map((t) => `${esc({intro:"首封",followup:"跟进",sample:"样品报价"}[t.stage] || t.stage)} 发 ${t.sent} 封 · 回复 ${t.replied_leads} 家 · ${t.replyRate}%`).join("；")}</div>` : ""}
+          ${(crmState.templateStats || []).length ? `<div style="margin-top:14px;font-size:12px;color:#4b5563"><b>各场景回复率</b>（台账统计）：${crmState.templateStats.map((t) => `${esc({intro:"首封",followup:"跟进",sample:"样品"}[t.stage] || t.stage)} 发 ${t.sent} 封 · 回复 ${t.replied_leads} 家 · ${t.replyRate}%`).join("；")}</div>` : ""}
         </div>
       `;
       const templates = st.templates || {};
@@ -1536,7 +1519,7 @@
             <div><label style="font-size:12px;color:#6b7280">下次跟进日期</label><input class="crm-in" id="f-follow" type="date" value="${esc(d.next_follow_at)}" /></div>
             <div><label style="font-size:12px;color:#6b7280">预计金额</label><input class="crm-in" id="f-amount" type="number" min="0" step="any" value="${esc(d.estimated_amount || "")}" placeholder="如 5000" /></div>
             <div><label style="font-size:12px;color:#6b7280">币种</label><select class="crm-in" id="f-currency">${["USD","EUR","GBP","CNY"].map((c) => `<option value="${c}" ${(d.currency || "USD") === c ? "selected" : ""}>${c}</option>`).join("")}</select></div>
-            <div><label style="font-size:12px;color:#6b7280">下一步动作</label><input class="crm-in" id="f-next-action" value="${esc(d.next_action || "")}" placeholder="如：发样品报价 / 等客户确认规格" /></div>
+            <div><label style="font-size:12px;color:#6b7280">下一步动作</label><input class="crm-in" id="f-next-action" value="${esc(d.next_action || "")}" placeholder="如：发样品 / 等客户确认规格" /></div>
             <div><label style="font-size:12px;color:#6b7280">丢单/搁置原因</label><input class="crm-in" id="f-lost-reason" value="${esc(d.lost_reason || "")}" placeholder="如：价格高 / 已有供应商 / 暂时无需求" /></div>
             <div><label style="font-size:12px;color:#6b7280">客户规模（大=250人+/€5000万+/海关高频，中=50–250，小=&lt;50）</label>
               <select class="crm-in" id="f-size">${Object.entries(SIZE_LABEL).map(([k, v]) => `<option value="${k}" ${(d.company_size || "unknown") === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
@@ -1960,7 +1943,7 @@
   const STAGE_LABEL = {
     intro: "首封破冰（痛点直击）",
     followup: "3 天跟进（超短提醒）",
-    sample: "样品与报价推进"
+    sample: "样品推进"
   };
 
   function renderOutreachModal(lead, draft, logs, fromEmail, onSwitchDraft, senderAccounts) {

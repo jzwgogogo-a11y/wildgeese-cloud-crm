@@ -47,14 +47,14 @@ function angleContext(lead) {
 
 // ---- 按客户信息个性化：客户类型分类、产品识别、个性化开场句、占位符 ----
 const PRODUCT_NAMES = {
-  en: { hivis: "EN ISO 20471 hi-vis workwear", rain: "EN 343 waterproof rainwear", fr: "flame-retardant (FR) workwear", workwear: "protective workwear" },
-  de: { hivis: "Warnschutzbekleidung nach EN ISO 20471", rain: "Regenbekleidung nach EN 343", fr: "flammhemmende Schutzbekleidung (FR)", workwear: "Arbeitsschutzbekleidung" },
-  fr: { hivis: "vêtements haute visibilité EN ISO 20471", rain: "vêtements de pluie EN 343", fr: "vêtements ignifugés (FR)", workwear: "vêtements de protection" },
-  es: { hivis: "ropa de alta visibilidad EN ISO 20471", rain: "ropa impermeable EN 343", fr: "ropa ignífuga (FR)", workwear: "ropa de protección laboral" },
-  pt: { hivis: "vestuário refletivo EN ISO 20471", rain: "vestuário impermeável EN 343", fr: "vestuário antichama (FR)", workwear: "vestuário de proteção" },
-  ru: { hivis: "сигнальная спецодежда EN ISO 20471", rain: "влагозащитная спецодежда EN 343", fr: "огнестойкая спецодежда (FR)", workwear: "защитная спецодежда" },
-  ar: { hivis: "ملابس عمل عاكسة EN ISO 20471", rain: "ملابس مطر واقية EN 343", fr: "ملابس مقاومة للهب (FR)", workwear: "ملابس عمل وقائية" },
-  zh: { hivis: "EN ISO 20471 反光工装", rain: "EN 343 防水雨衣", fr: "FR 阻燃工装", workwear: "防护工装" }
+  en: { hivis: "hi-vis workwear", rain: "waterproof rainwear", fr: "flame-retardant (FR) workwear", workwear: "protective workwear" },
+  de: { hivis: "Warnschutzbekleidung", rain: "Regenbekleidung", fr: "flammhemmende Schutzbekleidung (FR)", workwear: "Arbeitsschutzbekleidung" },
+  fr: { hivis: "vêtements haute visibilité", rain: "vêtements de pluie", fr: "vêtements ignifugés (FR)", workwear: "vêtements de protection" },
+  es: { hivis: "ropa de alta visibilidad", rain: "ropa impermeable", fr: "ropa ignífuga (FR)", workwear: "ropa de protección laboral" },
+  pt: { hivis: "vestuário refletivo", rain: "vestuário impermeável", fr: "vestuário antichama (FR)", workwear: "vestuário de proteção" },
+  ru: { hivis: "сигнальная спецодежда", rain: "влагозащитная спецодежда", fr: "огнестойкая спецодежда (FR)", workwear: "защитная спецодежда" },
+  ar: { hivis: "ملابس عمل عاكسة", rain: "ملابس مطر واقية", fr: "ملابس مقاومة للهب (FR)", workwear: "ملابس عمل وقائية" },
+  zh: { hivis: "反光工装", rain: "防水雨衣", fr: "阻燃工装", workwear: "防护工装" }
 };
 const JOIN_WORD = { en: " and ", de: " und ", fr: " et ", es: " y ", pt: " e ", ru: " и ", ar: " و", zh: "与" };
 const COUNTRY_NAMES = {
@@ -129,51 +129,51 @@ function countryClause(lead, lang) {
 const INTRO_TEMPLATES = {
   en: {
     distributor: "I noticed {company} distributes {products}{country}. For distributors, the hard part is usually keeping core styles and sizes available without tying up cash in oversized orders.",
-    brand: "I noticed {company} runs its own range including {products}{country}. For brands, smaller restocks and new-style launches often get slowed down by factory MOQs of 500–1,000 pieces.",
-    enduser: "I understand {company} equips its teams with {products}{country}. For in-house procurement, consistent sizing, certified protection and dependable replenishment usually matter most.",
-    generic: "I came across {company} while looking at {products} suppliers{country}. If you are reviewing factory options for your next restock, a flexible low-MOQ source may be worth comparing."
+    brand: "I noticed {company} runs its own range including {products}{country}. For brands, flexible small-batch restocks and quick new-style launches make a real difference.",
+    enduser: "I understand {company} equips its teams with {products}{country}. For in-house procurement, consistent sizing, reliable protection and dependable replenishment usually matter most.",
+    generic: "I came across {company} while looking at {products} suppliers{country}. If you are reviewing factory options for your next restock, a friendly source factory may be worth getting to know."
   },
   de: {
     distributor: "Mir ist aufgefallen, dass {company} {products}{country} vertreibt. Für Fachhändler ist es meist die Herausforderung, Kernartikel und Größen verfügbar zu halten, ohne zu viel Kapital in großen Bestellmengen zu binden.",
-    brand: "Mir ist aufgefallen, dass {company} eine eigene Kollektion mit {products}{country} führt. Bei Marken bremsen hohe Fabrik-MOQs von 500–1.000 Stück oft kleinere Nachbestellungen und neue Styles aus.",
-    enduser: "Ich habe gesehen, dass {company} seine Teams mit {products}{country} ausstattet. Für den eigenen Einkauf zählen meist gleichbleibende Größen, zertifizierter Schutz und verlässliche Nachlieferung.",
-    generic: "Bei der Recherche zu Anbietern von {products}{country} bin ich auf {company} gestoßen. Falls Sie für die nächste Nachbestellung eine flexible Bezugsquelle direkt ab Werk vergleichen möchten, könnte sich ein Blick lohnen."
+    brand: "Mir ist aufgefallen, dass {company} eine eigene Kollektion mit {products}{country} führt. Bei Marken sind flexible kleinere Nachbestellungen und neue Styles oft der entscheidende Punkt.",
+    enduser: "Ich habe gesehen, dass {company} seine Teams mit {products}{country} ausstattet. Für den eigenen Einkauf zählen meist gleichbleibende Größen, verlässlicher Schutz und pünktliche Nachlieferung.",
+    generic: "Bei der Recherche zu Anbietern von {products}{country} bin ich auf {company} gestoßen. Falls Sie für die nächste Nachbestellung eine Bezugsquelle direkt ab Werk kennenlernen möchten, könnte sich ein Blick lohnen."
   },
   fr: {
     distributor: "J'ai remarqué que {company} distribue {products}{country}. Pour les distributeurs, le plus difficile est souvent de garder les modèles et tailles clés disponibles sans immobiliser trop de trésorerie en gros volumes.",
-    brand: "J'ai remarqué que {company} développe sa propre gamme, dont {products}{country}. Pour les marques, les réassorts en petites quantités et les nouveaux modèles sont souvent freinés par des MOQ usine de 500 à 1 000 pièces.",
-    enduser: "Je comprends que {company} équipe ses équipes en {products}{country}. Pour les achats internes, la régularité des tailles, la protection certifiée et un réassort fiable comptent généralement le plus.",
-    generic: "Je suis tombé sur {company} en regardant les fournisseurs de {products}{country}. Si vous comparez des options d'usine pour votre prochain réassort, une source flexible en petites quantités peut valoir le coup d'œil."
+    brand: "J'ai remarqué que {company} développe sa propre gamme, dont {products}{country}. Pour les marques, des réassorts flexibles en petites quantités et des nouveautés rapides font souvent la différence.",
+    enduser: "Je comprends que {company} équipe ses équipes en {products}{country}. Pour les achats internes, la régularité des tailles, une protection fiable et un réassort ponctuel comptent généralement le plus.",
+    generic: "Je suis tombé sur {company} en regardant les fournisseurs de {products}{country}. Si vous comparez des options d'usine pour votre prochain réassort, une usine source à taille humaine peut valoir le coup d'œil."
   },
   es: {
     distributor: "Vi que {company} distribuye {products}{country}. Para los distribuidores, lo difícil suele ser mantener disponibles los modelos y tallas clave sin inmovilizar capital en pedidos grandes.",
-    brand: "Vi que {company} tiene su propia línea, incluidos {products}{country}. Para las marcas, las reposiciones pequeñas y los lanzamientos nuevos suelen frenarse por MOQ de fábrica de 500–1.000 unidades.",
-    enduser: "Entiendo que {company} equipa a sus equipos con {products}{country}. Para compras internas, lo que más suele importar es la consistencia de tallas, la protección certificada y una reposición confiable.",
-    generic: "Encontré a {company} buscando proveedores de {products}{country}. Si está comparando opciones de fábrica para su próxima reposición, una fuente flexible con MOQ bajo puede valer la pena."
+    brand: "Vi que {company} tiene su propia línea, incluidos {products}{country}. Para las marcas, las reposiciones flexibles en cantidades pequeñas y los lanzamientos ágiles marcan la diferencia.",
+    enduser: "Entiendo que {company} equipa a sus equipos con {products}{country}. Para compras internas, lo que más suele importar es la consistencia de tallas, una protección confiable y una reposición puntual.",
+    generic: "Encontré a {company} buscando proveedores de {products}{country}. Si está comparando opciones de fábrica para su próxima reposición, una fábrica de origen cercana puede valer la pena conocer."
   },
   pt: {
     distributor: "Notei que a {company} distribui {products}{country}. Para distribuidores, o difícil costuma ser manter modelos e tamanhos-chave disponíveis sem prender capital em pedidos grandes.",
-    brand: "Notei que a {company} tem linha própria, incluindo {products}{country}. Para marcas, reposições menores e novos modelos costumam travar em MOQs de fábrica de 500–1.000 peças.",
-    enduser: "Entendo que a {company} equipa suas equipes com {products}{country}. Para compras internas, o que mais importa costuma ser consistência de tamanhos, proteção certificada e reposição confiável.",
-    generic: "Encontrei a {company} pesquisando fornecedores de {products}{country}. Se estiver comparando opções de fábrica para a próxima reposição, uma fonte flexível com MOQ baixo pode valer a comparação."
+    brand: "Notei que a {company} tem linha própria, incluindo {products}{country}. Para marcas, reposições flexíveis em quantidades menores e lançamentos ágeis fazem a diferença.",
+    enduser: "Entendo que a {company} equipa suas equipes com {products}{country}. Para compras internas, o que mais importa costuma ser consistência de tamanhos, proteção confiável e reposição pontual.",
+    generic: "Encontrei a {company} pesquisando fornecedores de {products}{country}. Se estiver comparando opções de fábrica para a próxima reposição, uma fábrica de origem próxima pode valer a pena conhecer."
   },
   ru: {
     distributor: "Заметил, что {company} поставляет {products}{country}. Для дистрибьюторов самое сложное — держать ключевые модели и размеры в наличии, не замораживая средства в крупных заказах.",
-    brand: "Заметил, что у {company} собственная линейка, включая {products}{country}. У брендов небольшие дозаказы и запуск новых моделей часто тормозят фабричные MOQ от 500–1 000 штук.",
-    enduser: "Понимаю, что {company} оснащает свои команды: {products}{country}. Для внутренних закупок обычно важнее всего стабильность размеров, сертифицированная защита и надёжные повторные поставки.",
-    generic: "Нашёл {company}, изучая поставщиков: {products}{country}. Если вы сравниваете фабричные варианты для следующего заказа, гибкий источник с низким MOQ может стоить внимания."
+    brand: "Заметил, что у {company} собственная линейка, включая {products}{country}. У брендов гибкие небольшие дозаказы и быстрый запуск новых моделей дают реальное преимущество.",
+    enduser: "Понимаю, что {company} оснащает свои команды: {products}{country}. Для внутренних закупок обычно важнее всего стабильность размеров, надёжная защита и своевременные повторные поставки.",
+    generic: "Нашёл {company}, изучая поставщиков: {products}{country}. Если вы сравниваете фабричные варианты для следующего заказа, дружелюбная фабрика-производитель может стоить знакомства."
   },
   ar: {
     distributor: "لاحظت أن {company} توزع {products}{country}. بالنسبة للموزعين، التحدي عادة هو إبقاء الموديلات والمقاسات الأساسية متوفرة دون تجميد رأس المال في طلبات كبيرة.",
-    brand: "لاحظت أن لدى {company} خطها الخاص، بما فيه {products}{country}. بالنسبة للعلامات، غالباً ما تتباطأ إعادة الطلبات الصغيرة وإطلاق الموديلات الجديدة بسبب حد أدنى للمصنع بين 500 و1000 قطعة.",
-    enduser: "أفهم أن {company} تجهز فرقها بـ{products}{country}. بالنسبة للمشتريات الداخلية، الأهم عادة هو ثبات المقاسات والحماية المعتمدة وإعادة توريد موثوقة.",
-    generic: "وجدت {company} أثناء البحث عن موردي {products}{country}. إذا كنتم تقارنون خيارات المصانع لطلبكم القادم، فقد يستحق مصدر مرن بحد أدنى منخفض المقارنة."
+    brand: "لاحظت أن لدى {company} خطها الخاص، بما فيه {products}{country}. بالنسبة للعلامات، إعادة الطلبات الصغيرة المرنة وإطلاق الموديلات الجديدة بسرعة يصنعان فرقاً حقيقياً.",
+    enduser: "أفهم أن {company} تجهز فرقها بـ{products}{country}. بالنسبة للمشتريات الداخلية، الأهم عادة هو ثبات المقاسات وحماية موثوقة وإعادة توريد في وقتها.",
+    generic: "وجدت {company} أثناء البحث عن موردي {products}{country}. إذا كنتم تقارنون خيارات المصانع لطلبكم القادم، فقد يستحق مصنع مصدر ودود التعرف عليه."
   },
   zh: {
     distributor: "看到贵司{country}在分销{products}。对分销商来说，难的通常是核心款和尺码不断货，又不把资金压在大单库存里。",
-    brand: "看到贵司{country}有自有品牌线，包括{products}。品牌商补小单、上新款时，常常被工厂 500–1000 件的起订量卡住。",
-    enduser: "了解到贵司{country}为团队配备{products}。终端采购通常最看重尺码稳定、防护认证齐全、补货可靠。",
-    generic: "在看{country}{products}供应商时看到贵司。如果您在为下一轮补货比选工厂，一个起订量灵活的源头工厂值得对比一下。"
+    brand: "看到贵司{country}有自有品牌线，包括{products}。品牌商灵活补小单、快速上新款，往往很关键。",
+    enduser: "了解到贵司{country}为团队配备{products}。终端采购通常最看重尺码稳定、防护可靠、补货准时。",
+    generic: "在看{country}{products}供应商时看到贵司。如果您在为下一轮补货比选工厂，一家随和的源头工厂值得认识一下。"
   }
 };
 
@@ -213,6 +213,7 @@ function placeholderValues(lead, lang, settings) {
     grade: String(lead.quality_grade || "").trim(),
     next_action: String(lead.next_action || "").trim(),
     greeting: greetingFor(lead, lang),
+    warm_greeting: warmGreeting(lead, lang),
     personalized_intro: personalizedIntro(lead, lang),
     sender_name: String((settings && settings.sender_name) || "").trim()
   };
@@ -232,307 +233,218 @@ function fillTemplate(text, values) {
     .trim();
 }
 
+// ---- 温暖问候：按客户所在国家时区估算当地星期/季节/节日，季节性通用问候，不编造具体天气 ----
+const COUNTRY_TIMEZONE = {
+  Germany: "Europe/Berlin", Austria: "Europe/Vienna", Switzerland: "Europe/Zurich",
+  France: "Europe/Paris", Spain: "Europe/Madrid", Portugal: "Europe/Lisbon",
+  Italy: "Europe/Rome", Netherlands: "Europe/Amsterdam", Belgium: "Europe/Brussels",
+  Poland: "Europe/Warsaw", Sweden: "Europe/Stockholm", Denmark: "Europe/Copenhagen",
+  Norway: "Europe/Oslo", Finland: "Europe/Helsinki", Ireland: "Europe/Dublin",
+  "United Kingdom": "Europe/London", UK: "Europe/London", Russia: "Europe/Moscow",
+  "United States": "America/New_York", USA: "America/New_York", Canada: "America/Toronto",
+  Mexico: "America/Mexico_City", Brazil: "America/Sao_Paulo",
+  UAE: "Asia/Dubai", Qatar: "Asia/Qatar", "Saudi Arabia": "Asia/Riyadh",
+  Oman: "Asia/Muscat", Kuwait: "Asia/Kuwait", Philippines: "Asia/Manila",
+  Singapore: "Asia/Singapore", Malaysia: "Asia/Kuala_Lumpur", Indonesia: "Asia/Jakarta",
+  Thailand: "Asia/Bangkok", Vietnam: "Asia/Ho_Chi_Minh", Japan: "Asia/Tokyo",
+  "South Korea": "Asia/Seoul", Australia: "Australia/Sydney", "New Zealand": "Pacific/Auckland",
+  China: "Asia/Shanghai"
+};
+const WARM_GREETINGS = {
+  en: { holiday: "I hope you're enjoying the festive season — wishing you and your team a warm and relaxing end to the year.", fri: "Hope your week has gone well — wishing you a relaxing weekend ahead.", weekend: "Hope you're having a restful weekend.", mon: "Hope your week is off to a good start.", newyear: "Happy New Year — wishing you and your team a healthy and successful year ahead.", cold: "Hope you're keeping warm as the weather turns colder.", hot: "Hope you're keeping cool in the summer heat.", morning: "Hope your day is off to a good start.", afternoon: "Hope your day is going well so far.", evening: "Hope you've had a good day." },
+  de: { holiday: "Ich hoffe, Sie genießen die festliche Zeit – ich wünsche Ihnen und Ihrem Team einen warmen, erholsamen Jahresausklang.", fri: "Ich hoffe, Ihre Woche lief gut – ich wünsche Ihnen schon jetzt ein erholsames Wochenende.", weekend: "Ich hoffe, Sie genießen ein erholsames Wochenende.", mon: "Ich hoffe, Ihre Woche ist gut gestartet.", newyear: "Frohes neues Jahr – ich wünsche Ihnen und Ihrem Team ein gesundes und erfolgreiches Jahr.", cold: "Ich hoffe, Sie kommen gut und warm durch die kalte Jahreszeit.", hot: "Ich hoffe, Sie kommen gut durch die sommerliche Hitze.", morning: "Ich hoffe, Ihr Tag ist gut gestartet.", afternoon: "Ich hoffe, Ihr Tag läuft bisher gut.", evening: "Ich hoffe, Sie hatten einen guten Tag." },
+  fr: { holiday: "J'espère que vous profitez bien de cette période de fêtes — je vous souhaite, à vous et à votre équipe, une fin d'année chaleureuse et reposante.", fri: "J'espère que votre semaine s'est bien passée — je vous souhaite un week-end reposant.", weekend: "J'espère que vous passez un week-end reposant.", mon: "J'espère que votre semaine a bien commencé.", newyear: "Bonne année — je vous souhaite, à vous et à votre équipe, une année pleine de santé et de réussite.", cold: "J'espère que vous restez bien au chaud avec l'arrivée du froid.", hot: "J'espère que vous supportez bien la chaleur estivale.", morning: "J'espère que votre journée a bien commencé.", afternoon: "J'espère que votre journée se passe bien.", evening: "J'espère que vous avez passé une bonne journée." },
+  es: { holiday: "Espero que esté disfrutando de estas fechas — le deseo a usted y a su equipo un cálido y tranquilo fin de año.", fri: "Espero que su semana haya ido bien — le deseo un fin de semana de descanso.", weekend: "Espero que esté disfrutando de un fin de semana tranquilo.", mon: "Espero que su semana haya empezado bien.", newyear: "Feliz Año Nuevo — le deseo a usted y a su equipo un año lleno de salud y éxitos.", cold: "Espero que se mantenga abrigado con la llegada del frío.", hot: "Espero que lleve bien el calor del verano.", morning: "Espero que su día haya empezado bien.", afternoon: "Espero que su día vaya bien hasta ahora.", evening: "Espero que haya tenido un buen día." },
+  pt: { holiday: "Espero que esteja aproveitando bem este período festivo — desejo a você e à sua equipe um fim de ano caloroso e tranquilo.", fri: "Espero que sua semana tenha ido bem — desejo um fim de semana de descanso.", weekend: "Espero que esteja aproveitando um fim de semana tranquilo.", mon: "Espero que sua semana tenha começado bem.", newyear: "Feliz Ano Novo — desejo a você e à sua equipe um ano com saúde e sucesso.", cold: "Espero que esteja se mantendo aquecido com a chegada do frio.", hot: "Espero que esteja levando bem o calor do verão.", morning: "Espero que seu dia tenha começado bem.", afternoon: "Espero que seu dia esteja indo bem.", evening: "Espero que tenha tido um bom dia." },
+  ru: { holiday: "Надеюсь, вы приятно проводите праздничные дни — желаю вам и вашей команде тёплого и спокойного завершения года.", fri: "Надеюсь, неделя прошла хорошо — желаю вам спокойных выходных впереди.", weekend: "Надеюсь, вы хорошо отдыхаете в выходные.", mon: "Надеюсь, ваша неделя началась хорошо.", newyear: "С Новым годом — желаю вам и вашей команде здоровья и успехов в новом году.", cold: "Надеюсь, вы тепло одеваетесь с наступлением холодов.", hot: "Надеюсь, вы легко переносите летнюю жару.", morning: "Надеюсь, ваш день начался хорошо.", afternoon: "Надеюсь, ваш день проходит хорошо.", evening: "Надеюсь, у вас был хороший день." },
+  ar: { holiday: "أتمنى أن تستمتعوا بأجواء هذه الفترة الاحتفالية، وأتمنى لكم ولفريقكم نهاية عام دافئة وهادئة.", fri: "أتمنى أن يكون أسبوعكم قد مرّ بشكل جيد، وأتمنى لكم عطلة نهاية أسبوع مريحة.", weekend: "أتمنى أن تستمتعوا بعطلة نهاية أسبوع هادئة.", mon: "أتمنى أن يكون أسبوعكم قد بدأ بشكل جيد.", newyear: "كل عام وأنتم بخير، أتمنى لكم ولفريقكم عاماً مليئاً بالصحة والنجاح.", cold: "أتمنى أن تبقوا دافئين مع قدوم الطقس البارد.", hot: "أتمنى أن تتحملوا حرارة الصيف بشكل جيد.", morning: "أتمنى أن يكون يومكم قد بدأ بشكل جيد.", afternoon: "أتمنى أن يسير يومكم بشكل جيد حتى الآن.", evening: "أتمنى أن يكون يومكم قد مرّ بشكل جيد." },
+  zh: { holiday: "临近节日，祝您和团队节日愉快，年末顺顺利利。", fri: "希望您这一周一切顺利，提前祝周末愉快。", weekend: "祝您周末愉快，好好休息。", mon: "希望您新的一周有个顺利的开始。", newyear: "新年快乐，祝您和团队新的一年健康顺利。", cold: "天气转凉，注意保暖。", hot: "天气炎热，注意防暑、多喝水。", morning: "希望您今天有个顺利的开始。", afternoon: "希望您今天一切顺利。", evening: "希望您今天过得顺利。" }
+};
+
+function warmGreeting(lead, lang, now = new Date()) {
+  const dict = WARM_GREETINGS[lang] || WARM_GREETINGS.en;
+  const country = String(lead.country || "").trim();
+  const tz = COUNTRY_TIMEZONE[country] || (lang === "de" ? "Europe/Berlin" : lang === "zh" ? "Asia/Shanghai" : "Europe/London");
+  let weekday = "", month = 1, day = 1, hour = 10;
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", month: "numeric", day: "numeric", hour: "numeric", hourCycle: "h23" }).formatToParts(now);
+    const get = (t) => (parts.find((p) => p.type === t) || {}).value || "";
+    weekday = get("weekday"); month = Number(get("month")) || 1; day = Number(get("day")) || 1; hour = Number(get("hour")) || 0;
+  } catch {}
+  const southern = /australia|new zealand|brazil/i.test(country);
+  const isColdSeason = southern ? [6, 7, 8].includes(month) : [11, 12, 1, 2].includes(month);
+  const isHotSeason = southern ? [12, 1, 2].includes(month) : [6, 7, 8].includes(month);
+  if (month === 12 && day >= 18 && day <= 26) return dict.holiday;
+  if (month === 1 && day <= 7) return dict.newyear;
+  if (weekday === "Fri") return dict.fri;
+  if (weekday === "Sat" || weekday === "Sun") return dict.weekend;
+  if (weekday === "Mon") return dict.mon;
+  if (month === 12) return dict.holiday;
+  if (isColdSeason) return dict.cold;
+  if (isHotSeason) return dict.hot;
+  if (hour < 12) return dict.morning;
+  if (hour < 18) return dict.afternoon;
+  return dict.evening;
+}
+
 /**
- * 精炼深度开发信（告别冗长模板，控制在 60-90 词内，3 种场景一键切换）：
- * - intro: 首封破冰（按客户类型/市场直击 1 个核心痛点 + 低阻力提问）
- * - followup: 3 天跟进（超短 3 句，不重复自我介绍）
- * - sample: 样品与报价推进（适合高意向/已回复，直给 MOQ 100 + 打样）
+ * 开发信文案（随和温暖版）：温暖问候（时区/星期/节日）+ 个性化开场（客户类型/产品/国家）
+ * + 江苏源头工厂 OEM/ODM 介绍 + 官网产品大类与定制/认证要求 + 免费样品 CTA。
+ * 不提价格表、不提标准编号。
  */
+const DRAFT_COPY = {
+  en: {
+    subjectIntro: (c) => `Free samples for ${c}: hi-vis, rainwear & FR workwear`,
+    subjectFollow: (c) => `A quick hello again, ${c} — free workwear samples`,
+    subjectSample: (c) => `Free samples for ${c} to check in person`,
+    catalog: "Our main ranges are hi-vis vests, jackets and hoodies, waterproof rainwear, flame-retardant (FR) workwear and other protective workwear — you can see the full range on our website.",
+    factory: "We're WILD GEESE, a source factory in Jiangsu, China, making protective workwear since 2008. We support OEM/ODM: your logo, colours, sizing and packaging, and we can work to your customisation and certification requirements.",
+    cta: "If you're interested, just reply and tell us which styles you'd like to see — we'd be happy to send free samples so you can check the quality and fit in person. No pressure at all.",
+    follow1: "Just a friendly hello again — my last note may have got buried in a busy inbox, which I completely understand.",
+    follow2: "If protective workwear is on your list this season, we'd gladly send free samples for you to look over. A short reply is all it takes, and if the timing isn't right, no worries at all.",
+    sample1: (products, c) => `For ${products} at ${c}, the easiest way to judge us is to hold the garments in your hands — stitching, fabric and reflective tape are hard to show in photos.`,
+    sample2: "Tell us the styles and sizes you're most interested in and we'll arrange free samples, customised with your logo if you like. Looking forward to hearing from you.",
+    closing: "Warm regards,"
+  },
+  de: {
+    subjectIntro: (c) => `Kostenlose Muster für ${c}: Warnschutz, Regen- & FR-Bekleidung`,
+    subjectFollow: (c) => `Ein kurzes Hallo noch einmal, ${c} – kostenlose Muster`,
+    subjectSample: (c) => `Kostenlose Muster für ${c} zum Ansehen und Anfassen`,
+    catalog: "Unsere Hauptkategorien sind Warnschutzwesten, -jacken und -hoodies, wasserdichte Regenbekleidung, flammhemmende (FR) Schutzbekleidung und weitere Arbeitsschutzbekleidung – die komplette Auswahl finden Sie auf unserer Website.",
+    factory: "Wir sind WILD GEESE, eine Herstellerfabrik in Jiangsu, China, und fertigen seit 2008 Schutzbekleidung. Wir unterstützen OEM/ODM – Ihr Logo, Ihre Farben, Größen und Verpackung – und können uns nach Ihren Wünschen zur Individualisierung und zu Zertifizierungsanforderungen richten.",
+    cta: "Wenn Sie Interesse haben, antworten Sie einfach kurz und sagen Sie uns, welche Artikel Sie gerne sehen möchten – wir senden Ihnen gerne kostenlose Muster zu, damit Sie Qualität und Passform in Ruhe prüfen können. Ganz unverbindlich.",
+    follow1: "Ein freundliches Hallo noch einmal – meine letzte Nachricht ist bei Ihnen vielleicht einfach im vollen Postfach untergegangen, das kenne ich nur zu gut.",
+    follow2: "Falls Schutzbekleidung bei Ihnen in dieser Saison ein Thema ist, senden wir Ihnen gerne kostenlose Muster zum Ansehen zu. Eine kurze Antwort genügt – und wenn der Zeitpunkt gerade nicht passt, ist das auch völlig in Ordnung.",
+    sample1: (products, c) => `Bei ${products} für ${c} ist der einfachste Weg, uns kennenzulernen: die Kleidungsstücke selbst in der Hand zu halten – Verarbeitung, Stoff und Reflexstreifen lassen sich auf Fotos nur schwer zeigen.`,
+    sample2: "Sagen Sie uns einfach, welche Artikel und Größen Sie am meisten interessieren, dann stellen wir kostenlose Muster für Sie zusammen, auf Wunsch auch mit Ihrem Logo. Wir freuen uns auf Ihre Rückmeldung.",
+    closing: "Herzliche Grüße"
+  },
+  fr: {
+    subjectIntro: (c) => `Échantillons gratuits pour ${c} : haute visibilité, pluie & FR`,
+    subjectFollow: (c) => `Un petit bonjour à nouveau, ${c} — échantillons gratuits`,
+    subjectSample: (c) => `Échantillons gratuits pour ${c}, à voir en vrai`,
+    catalog: "Nos gammes principales : gilets, vestes et sweats haute visibilité, vêtements de pluie imperméables, vêtements ignifugés (FR) et autres vêtements de protection — toute la gamme est sur notre site.",
+    factory: "Nous sommes WILD GEESE, une usine source dans le Jiangsu, en Chine, qui fabrique des vêtements de protection depuis 2008. Nous faisons de l'OEM/ODM : votre logo, vos couleurs, tailles et emballages, en respectant vos exigences de personnalisation et de certification.",
+    cta: "Si cela vous intéresse, répondez simplement en nous disant quels modèles vous aimeriez voir — nous serons ravis de vous envoyer des échantillons gratuits pour vérifier la qualité et la coupe en vrai. Sans aucun engagement.",
+    follow1: "Un petit bonjour à nouveau — mon dernier message s'est peut-être perdu dans une boîte bien remplie, je comprends tout à fait.",
+    follow2: "Si les vêtements de protection sont au programme cette saison, nous vous enverrons volontiers des échantillons gratuits à examiner. Une courte réponse suffit, et si ce n'est pas le bon moment, aucun souci.",
+    sample1: (products, c) => `Pour ${products} chez ${c}, le plus simple pour nous juger est de tenir les vêtements en main — les finitions, le tissu et les bandes réfléchissantes se montrent mal en photo.`,
+    sample2: "Dites-nous les modèles et tailles qui vous intéressent le plus et nous préparerons des échantillons gratuits, avec votre logo si vous le souhaitez. Au plaisir de vous lire.",
+    closing: "Bien cordialement,"
+  },
+  es: {
+    subjectIntro: (c) => `Muestras gratuitas para ${c}: alta visibilidad, lluvia y FR`,
+    subjectFollow: (c) => `Un saludo de nuevo, ${c} — muestras gratuitas`,
+    subjectSample: (c) => `Muestras gratuitas para ${c}, para verlas en persona`,
+    catalog: "Nuestras líneas principales son chalecos, chaquetas y sudaderas de alta visibilidad, ropa impermeable, ropa ignífuga (FR) y otra ropa de protección laboral — puede ver toda la gama en nuestra web.",
+    factory: "Somos WILD GEESE, una fábrica de origen en Jiangsu, China, que produce ropa de protección desde 2008. Apoyamos OEM/ODM: su logo, colores, tallas y embalaje, y podemos adaptarnos a sus requisitos de personalización y certificación.",
+    cta: "Si le interesa, solo responda y díganos qué modelos le gustaría ver — con gusto le enviamos muestras gratuitas para que compruebe la calidad y el ajuste en persona. Sin ningún compromiso.",
+    follow1: "Un saludo amistoso de nuevo — mi correo anterior quizá quedó enterrado en una bandeja llena, lo entiendo perfectamente.",
+    follow2: "Si la ropa de protección está en su lista esta temporada, con gusto le enviamos muestras gratuitas para revisar. Basta una respuesta breve, y si no es el momento, no hay problema.",
+    sample1: (products, c) => `Para ${products} en ${c}, la mejor manera de conocernos es tener las prendas en la mano: las costuras, el tejido y las cintas reflectantes no se aprecian bien en fotos.`,
+    sample2: "Díganos los modelos y tallas que más le interesan y preparamos muestras gratuitas, con su logo si lo desea. Esperamos su respuesta.",
+    closing: "Un cordial saludo,"
+  },
+  pt: {
+    subjectIntro: (c) => `Amostras gratuitas para ${c}: refletivos, impermeáveis e FR`,
+    subjectFollow: (c) => `Um olá novamente, ${c} — amostras gratuitas`,
+    subjectSample: (c) => `Amostras gratuitas para ${c}, para ver de perto`,
+    catalog: "Nossas linhas principais são coletes, jaquetas e moletons refletivos, vestuário impermeável, vestuário antichama (FR) e outros uniformes de proteção — a linha completa está no nosso site.",
+    factory: "Somos a WILD GEESE, uma fábrica de origem em Jiangsu, na China, que produz vestuário de proteção desde 2008. Trabalhamos com OEM/ODM: seu logo, cores, tamanhos e embalagem, atendendo aos seus requisitos de personalização e certificação.",
+    cta: "Se tiver interesse, basta responder dizendo quais modelos gostaria de ver — teremos prazer em enviar amostras gratuitas para você conferir a qualidade e o caimento pessoalmente. Sem compromisso.",
+    follow1: "Um olá amigável novamente — meu e-mail anterior pode ter se perdido numa caixa de entrada cheia, eu entendo perfeitamente.",
+    follow2: "Se vestuário de proteção estiver nos seus planos nesta temporada, enviamos amostras gratuitas para você avaliar. Basta uma resposta curta, e se não for o momento, sem problema.",
+    sample1: (products, c) => `Para ${products} na ${c}, a melhor forma de nos avaliar é ter as peças em mãos — costura, tecido e faixas refletivas não aparecem bem em fotos.`,
+    sample2: "Diga-nos os modelos e tamanhos de maior interesse e preparamos amostras gratuitas, com seu logo se quiser. Aguardamos seu retorno.",
+    closing: "Atenciosamente,"
+  },
+  ru: {
+    subjectIntro: (c) => `Бесплатные образцы для ${c}: сигнальная, влагозащитная и FR спецодежда`,
+    subjectFollow: (c) => `Ещё раз здравствуйте, ${c} — бесплатные образцы`,
+    subjectSample: (c) => `Бесплатные образцы для ${c}, чтобы посмотреть вживую`,
+    catalog: "Наши основные категории: сигнальные жилеты, куртки и худи, влагозащитная одежда, огнестойкая (FR) спецодежда и другая защитная одежда — весь ассортимент есть на нашем сайте.",
+    factory: "Мы — WILD GEESE, фабрика-производитель в провинции Цзянсу, Китай, выпускаем защитную спецодежду с 2008 года. Работаем по OEM/ODM: ваш логотип, цвета, размеры и упаковка, можем выполнить ваши требования по кастомизации и сертификации.",
+    cta: "Если вам интересно, просто ответьте и напишите, какие модели хотели бы посмотреть, — с радостью отправим бесплатные образцы, чтобы вы оценили качество и посадку вживую. Никаких обязательств.",
+    follow1: "Ещё раз дружески здравствуйте — моё прошлое письмо могло просто затеряться в переполненном ящике, прекрасно понимаю.",
+    follow2: "Если защитная спецодежда есть в ваших планах в этом сезоне, с радостью отправим бесплатные образцы для ознакомления. Достаточно короткого ответа, а если сейчас не время — ничего страшного.",
+    sample1: (products, c) => `Что касается ${products} для ${c}: проще всего оценить нас, подержав изделия в руках, — швы, ткань и светоотражающие полосы на фото не передать.`,
+    sample2: "Напишите, какие модели и размеры интересуют больше всего, и мы подготовим бесплатные образцы, при желании с вашим логотипом. Будем рады вашему ответу.",
+    closing: "С тёплыми пожеланиями,"
+  },
+  ar: {
+    subjectIntro: (c) => `عينات مجانية لـ ${c}: ملابس عاكسة ومطر ومقاومة للهب`,
+    subjectFollow: (c) => `تحية سريعة من جديد، ${c} — عينات مجانية`,
+    subjectSample: (c) => `عينات مجانية لـ ${c} لمعاينتها شخصياً`,
+    catalog: "فئاتنا الرئيسية هي السترات والجاكيتات والهوديز العاكسة، وملابس المطر المقاومة للماء، والملابس المقاومة للهب (FR) وغيرها من ملابس العمل الوقائية — ويمكنكم رؤية التشكيلة كاملة على موقعنا.",
+    factory: "نحن WILD GEESE، مصنع مصدر في جيانغسو بالصين، نصنع ملابس العمل الوقائية منذ عام 2008. ندعم OEM/ODM: شعاركم وألوانكم ومقاساتكم وتغليفكم، ويمكننا تلبية متطلباتكم في التخصيص والشهادات.",
+    cta: "إذا كان لديكم اهتمام، يكفي أن تردوا وتخبرونا بالموديلات التي تودون رؤيتها — ويسعدنا إرسال عينات مجانية لتتحققوا من الجودة والمقاس بأنفسكم. دون أي التزام.",
+    follow1: "تحية ودية من جديد — ربما ضاعت رسالتي السابقة في صندوق بريد مزدحم، وأتفهم ذلك تماماً.",
+    follow2: "إذا كانت ملابس العمل الوقائية ضمن خططكم هذا الموسم، يسعدنا إرسال عينات مجانية لمعاينتها. يكفي رد قصير، وإذا لم يكن الوقت مناسباً فلا مشكلة أبداً.",
+    sample1: (products, c) => `بخصوص ${products} لدى ${c}، أسهل طريقة لتقييمنا هي إمساك الملابس بأيديكم — فالخياطة والقماش والأشرطة العاكسة لا تظهر جيداً في الصور.`,
+    sample2: "أخبرونا بالموديلات والمقاسات الأكثر أهمية لكم وسنجهز عينات مجانية، مع شعاركم إن رغبتم. نتطلع إلى ردكم.",
+    closing: "مع أطيب التحيات،"
+  },
+  zh: {
+    subjectIntro: (c) => `给 ${c} 的免费样品：反光服、防雨服与阻燃服`,
+    subjectFollow: (c) => `再跟 ${c} 打个招呼——免费样品`,
+    subjectSample: (c) => `给 ${c} 的免费样品，欢迎先看实物`,
+    catalog: "我们官网的主要大类有高可视反光背心、反光夹克、反光连帽衫、防雨服、阻燃服等防护工装，完整品类可以在官网看到。",
+    factory: "我们是 WILD GEESE，来自中国江苏的源头工厂，2008 年起做防护工装。支持 OEM/ODM，Logo、颜色、尺码、包装都可以按您的要求定制，也能满足您的定制与认证要求。",
+    cta: "如果您有兴趣，回复告诉我想看哪几款就行，我们很乐意寄免费样品给您，先看实物质量和版型再说，完全没有压力。",
+    follow1: "再跟您打个招呼——上一封信可能被忙碌的收件箱淹没了，完全理解。",
+    follow2: "如果这个季节您正好在看防护工装，我们很乐意寄免费样品给您先看看。简单回复一句就行；如果时机不合适，也完全没关系。",
+    sample1: (products, c) => `关于贵司的${products}，了解我们最直接的方式就是把衣服拿在手里看——做工、面料和反光条，照片里很难看得真切。`,
+    sample2: "告诉我们您最关注的款式和尺码，我们来安排免费样品，也可以按贵司 Logo 定制。期待您的回复。",
+    closing: "祝好，"
+  }
+};
+
 function buildLocalizedDraft(lead, lang, stage = "intro", settings = null) {
   const SIGNATURE = buildSignature(settings);
   const company = String(lead.company || "your company").trim();
   const greet = greetingFor(lead, lang);
-  const ctx = angleContext(lead);
+  const warm = warmGreeting(lead, lang);
+  const copy = DRAFT_COPY[lang] || DRAFT_COPY.en;
+  const zhCopy = DRAFT_COPY.zh;
+  const products = localizedProducts(lead, lang);
 
-  // 中文对照（按场景动态对应）
-  const zhMap = {
-    intro: {
-      subject: ctx.isPrivateLabel
-        ? `给 ${company} 的贴牌补单方案：EN 20471 反光工装 100 件起订`
-        : ctx.isTender
-          ? `关于 ${company} 防护工装采购：EN ISO 20471 / EN 343 工厂直供`
-          : `关于 ${company} 的反光/防护工装供应（MOQ 100 件）`,
-      body: [
-        `您好 ${lead.contact || company + " 团队"}：`,
-        "",
-        personalizedIntro(lead, "zh"),
-        "",
-        `WILD GEESE（2008 年建厂，BSCI + OEKO-TEX 100）专做 EN ISO 20471 反光服、EN 343 防水雨衣与 FR 阻燃工装，支持 100 件起订 OEM/ODM 贴牌，帮您降低库存压力。`,
-        "",
-        `方便发一份 2026 热销款 FOB 报价表给您比一下成本吗？`,
-        "",
-        SIGNATURE
-      ].join("\n")
-    },
-    followup: {
-      subject: `跟进：${company} 反光/防护工装 2026 FOB 报价表`,
-      body: [
-        `您好 ${lead.contact || company + " 团队"}：`,
-        "",
-        `简单跟进一下前几天的邮件——怕被淹没在收件箱里。`,
-        "",
-        `我们刚更新了 2026 欧标反光马甲、EN 343 透气雨衣和阻燃工装的出厂价（100 件起订，可贴贵司 Logo）。如果您近期有补货或比价计划，回复「目录」我直接发您一份精简 PDF，不打扰您太多时间。`,
-        "",
-        SIGNATURE
-      ].join("\n")
-    },
-    sample: {
-      subject: `${company} 防护工装样品与定制打样确认`,
-      body: [
-        `您好 ${lead.contact || company + " 团队"}：`,
-        "",
-        `针对贵司的${localizedProducts(lead, "zh")}，如果您想先看实物做工与反光条亮度，我们可以直接安排 1–2 款主力样衣（EN ISO 20471 反光夹克/马甲或 EN 343 防水雨衣）寄给贵司实测。`,
-        "",
-        `支持按贵司尺码表和 Logo 打样，大货 MOQ 100 件起，附完整检测报告。您目前最关注哪几个款式？`,
-        "",
-        SIGNATURE
-      ].join("\n")
-    }
-  };
+  const zhBody = [
+    greetingFor(lead, "zh"), "",
+    warmGreeting(lead, "zh"), "",
+    personalizedIntro(lead, "zh"), "",
+    zhCopy.catalog, "",
+    zhCopy.factory, "",
+    zhCopy.cta, "",
+    zhCopy.closing, SIGNATURE
+  ].join("\n");
+  const zh = { subject: zhCopy.subjectIntro(company), body: zhBody };
 
-  const zh = zhMap[stage] || zhMap.intro;
-  if (lang === "zh") {
-    return { lang: "zh", stage, subject: zh.subject, body: zh.body, zhSubject: zh.subject, zhBody: zh.body };
-  }
-
-  // 德语（精炼商务风格，直接切痛点）
-  if (lang === "de") {
-    if (stage === "followup") {
-      return {
-        lang: "de", stage,
-        subject: `Kurze Rückfrage: EN ISO 20471 Warnschutz-FOB-Liste für ${company}`,
-        body: [
-          greet, "",
-          "ich wollte meine letzte E-Mail kurz nach oben holen, falls sie untergegangen ist.",
-          "",
-          "Unsere aktualisierte 2026er FOB-Preisliste für EN ISO 20471 Warnschutz- und EN 343 Regenbekleidung (BSCI-Werk, ab MOQ 100 Stück, Eigenmarke möglich) liegt bereit. Ein kurzes „Ja“ genügt und ich sende sie Ihnen unverbindlich zu.",
-          "", "Viele Grüße", SIGNATURE
-        ].join("\n"),
-        zhSubject: zh.subject, zhBody: zh.body
-      };
-    }
-    if (stage === "sample") {
-      return {
-        lang: "de", stage,
-        subject: `Musterprüfung EN ISO 20471 / EN 343 für ${company}`,
-        body: [
-          greet, "",
-          `bezüglich ${localizedProducts(lead, "de")} für ${company}: damit Sie Verarbeitung, Reflexstreifen und Stoffe direkt prüfen können, senden wir Ihnen gerne 1–2 Referenzmuster (Warnschutzjacke EN ISO 20471 oder Regenbekleidung EN 343) samt Prüfberichten zu.`,
-          "",
-          "Individuelles Branding & Größenspiegel sind ab MOQ 100 Stück möglich. Welche Artikel stehen bei Ihnen als Nächstes an?",
-          "", "Beste Grüße", SIGNATURE
-        ].join("\n"),
-        zhSubject: zh.subject, zhBody: zh.body
-      };
-    }
-    return {
-      lang: "de", stage: "intro",
-      subject: `Warnschutz EN ISO 20471 ab 100 Stück – Direktlieferant für ${company}`,
-      body: [
-        greet, "",
-        personalizedIntro(lead, "de"),
-        "",
-        "WILD GEESE (BSCI-geprüft, OEKO-TEX 100, seit 2008) fertigt zertifizierte EN ISO 20471 Warnschutz-, EN 343 Regen- und FR-Schutzbekleidung bereits ab MOQ 100 Stück.",
-        "",
-        "Darf ich Ihnen unsere kompakte 2026er FOB-Preisliste zum unverbindlichen Vergleich senden?",
-        "", "Beste Grüße", SIGNATURE
-      ].join("\n"),
-      zhSubject: zh.subject, zhBody: zh.body
-    };
-  }
-
-  // 法语
-  if (lang === "fr") {
-    if (stage === "followup") {
-      return {
-        lang: "fr", stage,
-        subject: `Suivi rapide : tarif usine EN ISO 20471 pour ${company}`,
-        body: [
-          greet, "",
-          "Je me permets une courte relance au cas où mon précédent message se serait perdu.",
-          "",
-          "Notre tarif FOB 2026 (haute visibilité EN ISO 20471 & pluie EN 343, usine BSCI, dès 100 pièces en marque propre) est prêt. Répondez simplement « Oui » si vous souhaitez le recevoir.",
-          "", "Cordialement,", SIGNATURE
-        ].join("\n"),
-        zhSubject: zh.subject, zhBody: zh.body
-      };
-    }
-    if (stage === "sample") {
-      return {
-        lang: "fr", stage,
-        subject: `Échantillons EN ISO 20471 / EN 343 pour ${company}`,
-        body: [
-          greet, "",
-          `Concernant ${localizedProducts(lead, "fr")} pour ${company} : pour évaluer directement nos tissus et bandes réfléchissantes, nous pouvons expédier 1 à 2 échantillons avec certificats EN ISO 20471 / EN 343.`,
-          "",
-          "Personnalisation logo et marque propre dès 100 pièces. Quels modèles recherchez-vous en priorité ?",
-          "", "Cordialement,", SIGNATURE
-        ].join("\n"),
-        zhSubject: zh.subject, zhBody: zh.body
-      };
-    }
-    return {
-      lang: "fr", stage: "intro",
-      subject: `Haute visibilité EN ISO 20471 dès 100 pièces – ${company}`,
-      body: [
-        greet, "",
-        personalizedIntro(lead, "fr"),
-        "",
-        "WILD GEESE (usine auditée BSCI & OEKO-TEX 100 depuis 2008) produit des vêtements EN ISO 20471, EN 343 et FR en OEM/ODM dès 100 pièces seulement — idéal pour tester de nouveaux modèles sans surstock.",
-        "",
-        "Puis-je vous envoyer notre grille FOB 2026 pour comparaison ?",
-        "", "Cordialement,", SIGNATURE
-      ].join("\n"),
-      zhSubject: zh.subject, zhBody: zh.body
-    };
-  }
-
-  // 西语
-  if (lang === "es") {
-    if (stage === "followup") {
-      return {
-        lang: "es", stage,
-        subject: `Seguimiento breve: lista FOB 2026 de alta visibilidad para ${company}`,
-        body: [
-          greet, "",
-          "Solo paso a retomar mi correo anterior por si quedó enterrado.",
-          "",
-          "Tengo lista nuestra tarifa FOB 2026 de ropa alta visibilidad (EN ISO 20471 / ANSI 107) y lluvia EN 343 desde 100 unidades con su marca. ¿Se la comparto?",
-          "", "Saludos,", SIGNATURE
-        ].join("\n"),
-        zhSubject: zh.subject, zhBody: zh.body
-      };
-    }
-    if (stage === "sample") {
-      return {
-        lang: "es", stage,
-        subject: `Muestras de ropa laboral certificada para ${company}`,
-        body: [
-          greet, "",
-          `Sobre ${localizedProducts(lead, "es")} para ${company}: podemos enviar 1 o 2 muestras físicas (chaleco/chaqueta reflectante EN 20471 o impermeable EN 343) con certificados para que valide la calidad directamente.`,
-          "",
-          "OEM/marca propia desde 100 uds. ¿Qué modelos le interesan primero?",
-          "", "Saludos,", SIGNATURE
-        ].join("\n"),
-        zhSubject: zh.subject, zhBody: zh.body
-      };
-    }
-    return {
-      lang: "es", stage: "intro",
-      subject: `Ropa alta visibilidad directo de fábrica (MOQ 100) – ${company}`,
-      body: [
-        greet, "",
-        personalizedIntro(lead, "es"),
-        "",
-        "WILD GEESE (fábrica BSCI & OEKO-TEX 100 desde 2008) produce alta visibilidad EN 20471, impermeables EN 343 y ropa FR desde solo 100 unidades.",
-        "",
-        "¿Le envío nuestra lista FOB 2026 para comparar costos?",
-        "", "Saludos cordiales,", SIGNATURE
-      ].join("\n"),
-      zhSubject: zh.subject, zhBody: zh.body
-    };
-  }
-
-  // 葡语
-  if (lang === "pt") {
-    return {
-      lang: "pt", stage,
-      subject: stage === "followup"
-        ? `Retomando: tabela FOB 2026 de EPIs para ${company}`
-        : `Uniformes refletivos direto da fábrica (MOQ 100) – ${company}`,
-      body: [
-        greet, "",
-        stage === "followup"
-          ? "Passando rapidamente para retomar meu e-mail anterior. Nossa tabela FOB 2026 (EN ISO 20471, EN 343, marca própria a partir de 100 peças) está pronta — posso enviar?"
-          : `${personalizedIntro(lead, "pt")}\n\nA WILD GEESE (fábrica BSCI & OEKO-TEX 100 desde 2008) produz vestuário refletivo EN 20471, impermeável EN 343 e FR com MOQ a partir de 100 peças para reduzir estoque parado.\n\nPosso enviar nossa tabela FOB 2026 para comparação?`,
-        "", "Atenciosamente,", SIGNATURE
-      ].join("\n"),
-      zhSubject: zh.subject, zhBody: zh.body
-    };
-  }
-
-  // 俄语
-  if (lang === "ru") {
-    return {
-      lang: "ru", stage,
-      subject: stage === "followup"
-        ? `Повторно: прайс FOB 2026 на спецодежду для ${company}`
-        : `Сигнальная спецодежда EN 20471 напрямую с фабрики (от 100 шт.) – ${company}`,
-      body: [
-        greet, "",
-        stage === "followup"
-          ? "Коротко напоминаю о прошлом письме. Актуальный прайс FOB 2026 на сигнальную (EN 20471) и влагозащитную (EN 343) спецодежду от 100 шт. готов — направить вам?"
-          : `${personalizedIntro(lead, "ru")}\n\nФабрика WILD GEESE (BSCI, OEKO-TEX 100, с 2008 г.) отшивает сигнальную одежду EN 20471, влагозащиту EN 343 и огнестойкую спецодежду под вашим брендом от 100 штук.\n\nПрислать краткий прайс-лист FOB 2026 для сравнения?`,
-        "", "С уважением,", SIGNATURE
-      ].join("\n"),
-      zhSubject: zh.subject, zhBody: zh.body
-    };
-  }
-
-  // 阿语
-  if (lang === "ar") {
-    return {
-      lang: "ar", stage,
-      subject: stage === "followup"
-        ? `متابعة سريعة: قائمة أسعار المصنع 2026 لـ ${company}`
-        : `ملابس عمل عاكسة EN 20471 مباشرة من المصنع (الحد الأدنى 100 قطعة) – ${company}`,
-      body: [
-        greet, "",
-        stage === "followup"
-          ? "متابعة سريعة لرسالتي السابقة: قائمة أسعار المصنع FOB 2026 للملابس العاكسة والوقائية (بداية من 100 قطعة مع شعاركم) جاهزة. هل أرسلها لكم؟"
-          : `${personalizedIntro(lead, "ar")}\n\nفي مصنع WILD GEESE (معتمد BSCI و OEKO-TEX 100 منذ 2008)، ننتج ملابس عاكسة EN 20471 ومضادة للحريق والمطر بحد أدنى مرن يبدأ من 100 قطعة فقط مع تخصيص الشعار.\n\nهل أرسل لكم قائمة أسعار FOB 2026 للمقارنة؟`,
-        "", "مع التحية،", SIGNATURE
-      ].join("\n"),
-      zhSubject: zh.subject, zhBody: zh.body
-    };
-  }
-
-  // 英语（默认：精炼、切痛点、高回复率）
   if (stage === "followup") {
     return {
-      lang: "en", stage,
-      subject: `Quick follow-up: 2026 FOB price list for ${company}`,
-      body: [
-        greet, "",
-        "Just floating this back to the top in case it got buried.",
-        "",
-        "Our 2026 FOB sheet for EN ISO 20471 / ANSI 107 hi-vis gear and EN 343 breathable rainwear (BSCI factory, MOQ 100 pcs, custom branding) is ready. Reply \"yes\" and I'll send the 1-page PDF right over.",
-        "", "Best,", SIGNATURE
-      ].join("\n"),
-      zhSubject: zh.subject, zhBody: zh.body
+      lang, stage,
+      subject: copy.subjectFollow(company),
+      body: [greet, "", warm, "", copy.follow1, "", copy.follow2, "", copy.closing, SIGNATURE].join("\n"),
+      zhSubject: zhCopy.subjectFollow(company),
+      zhBody: [greetingFor(lead, "zh"), "", warmGreeting(lead, "zh"), "", zhCopy.follow1, "", zhCopy.follow2, "", zhCopy.closing, SIGNATURE].join("\n")
     };
   }
   if (stage === "sample") {
     return {
-      lang: "en", stage,
-      subject: `Workwear sample check for ${company} (MOQ 100 pcs)`,
-      body: [
-        greet, "",
-        `For ${localizedProducts(lead, "en")} at ${company} — if you'd like to check stitching, fabric weight, and reflective tape brightness firsthand, we can ship 1–2 reference samples (EN ISO 20471 hi-vis or EN 343 rainwear) along with test reports.`,
-        "",
-        "Custom logo & private-label runs start at just 100 pcs. Which style is most relevant for your next restock?",
-        "", "Best regards,", SIGNATURE
-      ].join("\n"),
-      zhSubject: zh.subject, zhBody: zh.body
+      lang, stage,
+      subject: copy.subjectSample(company),
+      body: [greet, "", warm, "", copy.sample1(products, company), "", copy.catalog, "", copy.factory, "", copy.sample2, "", copy.closing, SIGNATURE].join("\n"),
+      zhSubject: zhCopy.subjectSample(company),
+      zhBody: [greetingFor(lead, "zh"), "", warmGreeting(lead, "zh"), "", zhCopy.sample1(localizedProducts(lead, "zh"), company), "", zhCopy.catalog, "", zhCopy.factory, "", zhCopy.sample2, "", zhCopy.closing, SIGNATURE].join("\n")
     };
   }
-
-  const hook = personalizedIntro(lead, "en");
-
   return {
-    lang: "en", stage: "intro",
-    subject: `Hi-Vis & Protective Workwear (MOQ 100 pcs) for ${company}`,
-    body: [
-      greet, "",
-      hook, "",
-      "At WILD GEESE (BSCI & OEKO-TEX 100 factory since 2008), we manufacture certified EN ISO 20471 / ANSI 107 hi-vis, EN 343 rainwear, and FR apparel starting at just 100 pcs with full custom branding.",
-      "",
-      "Would you like our 2026 FOB price sheet to compare landed cost?",
-      "", "Best regards,", SIGNATURE
-    ].join("\n"),
+    lang, stage: "intro",
+    subject: copy.subjectIntro(company),
+    body: [greet, "", warm, "", personalizedIntro(lead, lang), "", copy.catalog, "", copy.factory, "", copy.cta, "", copy.closing, SIGNATURE].join("\n"),
     zhSubject: zh.subject, zhBody: zh.body
   };
 }
+
 
 export async function onRequestGet(context) {
   const { request, env } = context;

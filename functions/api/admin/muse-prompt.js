@@ -11,7 +11,7 @@ import { getUserMailSettings, INFO_SENDER} from "./crm-settings.js";
 // 以后有账号时把这里改成 true 即可恢复 LinkedIn 步骤（前端流程图文案需同步改回）。
 const LINKEDIN_ENABLED = false;
 
-const CUSTOMER_TYPE_OPTIONS = ["劳保分销商", "品牌商", "终端采购"];
+const CUSTOMER_TYPE_OPTIONS = ["劳保分销商", "品牌商", "终端采购", "重要决策人"];
 const DEFAULT_PRODUCT_KEYWORDS = "hi-vis vest, hi-vis jacket, hi-vis hoodie, hi-vis rainwear, FR workwear";
 const DEFAULT_INDUSTRY = "劳保用品";
 
@@ -31,6 +31,18 @@ const {
 target, count, minScore, productKeywords, industry,
 customerTypes, userId, senderEmail, senderName
 } = cfg;
+const targets = (Array.isArray(cfg.targets) && cfg.targets.length ? cfg.targets : [target]).filter(Boolean);
+const multiMarketNote = targets.length > 1 ? `
+【多目标市场——本次共 ${targets.length} 个市场：${targets.join("、")}】
+- 每个市场分别搜、分别核查，不要只搜其中一个凑数；${count} 家净新增在各市场间大致均衡分配（某市场确实挖不动时可向其他市场补位，并在战报说明各市场实际入库数）。
+- 每家线索的 country 填其实际所在国家，开发信语言按各市场/国家匹配（德语区用德语、英语市场用英语、其他市场按当地主要商务语言），不要全批用同一种语言。
+- 海关/进口记录、渠道判定、客户规模按各市场所在国家的公开数据情况分别核查（该国不公开记 0 并注明），口径见下文。` : "";
+const decisionMakerNote = String(customerTypes).includes("重要决策人") ? `
+【重要决策人优先——本次客户类型含「重要决策人」】
+- 优先收录能直达重要决策人的线索：采购负责人（Einkaufsleiter/Purchasing Manager/Buyer）、老板/董事总经理（Geschäftsführer/Managing Director/Owner）等真正能拍板采购的人。
+- 每家尽量拿到决策人的姓名、职位与公开直联方式（直达邮箱优先，采购部门邮箱次之，公开电话/WhatsApp 一并填），写入 contact/contact_title 及 key_person_name/key_person_title/key_person_email/key_person_phone/key_person_source；来源只用官网 Impressum/Team/Contact 页、企业登记/年报、展会与协会名录等公开渠道，不用 LinkedIn，不许编造或猜测邮箱。
+- 只有 info@/sales@ 等泛邮箱、且多渠道都查不到决策人的公司，优先级排在能直达决策人的公司之后；确属高潜力才保留，并在 notes 写明查过哪些来源、为什么没找到。
+- 战报里单独汇报：本批拿到重要决策人直联方式的家数占比。` : "";
 
 const cExpo = Math.max(2, Math.round(count * 0.25));
 const cMaps = Math.max(1, Math.round(count * 0.15));
@@ -67,15 +79,17 @@ return `你是 WILD GEESE（宿迁赛德宝科技有限公司，https://wildgees
 核心卖点：2008 年建厂、BSCI 验厂、OEKO-TEX Standard 100 认证，主营 EN ISO 20471 / ANSI 107 高可视反光服、EN 343 防水透气雨衣、FR 阻燃服、EN 1149 防静电与 EN 13034 防化服，支持 OEM/ODM 贴牌，MOQ 低至 100 件。
 
 
-- 目标市场：${target}
+- 目标市场：${targets.join("、")}${targets.length > 1 ? `（共 ${targets.length} 个市场，可多选配置）` : ""}
 - 产品关键词：${productKeywords}（挖掘与筛选时优先围绕这些产品词，多个词用逗号分隔）
 - 目标行业：${industry}
-- 客户类型：${customerTypes}（只收录这些类型的买家，与线索库品类一致）
+- 客户类型：${customerTypes}（只收录这些类型的买家，与线索库品类一致；其中「重要决策人」不是买家品类，而是要求优先直达采购负责人/老板/董事总经理等决策人并拿到其直联方式，见下文）
 - 达标数量（核心硬指标）：净新增并成功入库 **${count} 家**（重复跳过或低分淘汰的不计入达标数，若不够必须自动补抓！）
 - 最低线索价值门槛：**≥ ${minScore} 分**（后端按 80 分冷线索画像自动质检，低于 ${minScore} 分会被拦截不入库）
 - 入库归属账号：${userId}（密码：<这里填入你的登录密码>）
 - 首封开发信发件邮箱：${senderEmail}（发件人：${senderName}；本批线索入库后，首封开发信统一从这个邮箱发出，写开发信时使用该发件身份与签名）
 
+
+${multiMarketNote}${decisionMakerNote}
 
 请不要局限于单一渠道，按以下参考配比并行挖掘的 B2B 劳保/工装买家（行业：${industry}；客户类型：${customerTypes}；产品关键词：${productKeywords}）（某途径不足时自动向其他途径补位）：
 1. google（约 ${cGoogle} 家）：Google 精准语法搜 PPE Distributor / Importer / Hi-Vis Workwear / Private Label / Arbeitsschutz 官网与 Impressum，并优先用产品关键词（${productKeywords}）与目标行业（${industry}）组合搜索。
@@ -138,7 +152,7 @@ Cookie: <redacted>
 Body:
 {
 "source": "muse",
-"targetMarket": "${target}",
+"targetMarket": "${targets.join(", ")}",
 "targetCount": ${count},
 "minScore": ${minScore},
 "items": [
@@ -220,8 +234,11 @@ sender_name: currentSettings.sender_name || INFO_SENDER.sender_name
 const customerTypes = (Array.isArray(body.customerTypes)
 ? body.customerTypes.filter((t) => CUSTOMER_TYPE_OPTIONS.includes(t))
 : []);
+const targetList = [...new Set((Array.isArray(body.targets) ? body.targets : String(body.target || "").split(/[,，、;；]/))
+.map((t) => String(t || "").trim()).filter(Boolean))].slice(0, 8);
 const cfg = {
-target: cleanText(body.target, 80, "Germany"),
+targets: targetList.length ? targetList : ["Germany"],
+target: cleanText(targetList.join(", "), 200, "Germany"),
 count: clampInt(body.count, 5, 300, 20),
 minScore: clampInt(body.minScore, 30, 80, 65),
 productKeywords: cleanText(body.productKeywords, 300, DEFAULT_PRODUCT_KEYWORDS),
@@ -237,6 +254,7 @@ ok: true,
 prompt: buildMusePrompt(cfg),
 summary: {
 target: cfg.target,
+targets: cfg.targets,
 count: cfg.count,
 minScore: cfg.minScore,
 productKeywords: cfg.productKeywords,
