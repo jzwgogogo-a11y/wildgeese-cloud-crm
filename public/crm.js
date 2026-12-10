@@ -649,7 +649,7 @@
             </td>
           </tr>`;
         }).join("")
-      : `<tr><td colspan="6" class="lead-empty">${isSent ? "已发信库暂无符合条件的客户——发过开发信但未回复的客户会自动转到这里，不再占用关键线索名额；回复/高意向/成交后自动回关键线索库" : isKey ? "关键线索库暂无符合条件的客户，可在抓取库点「升为关键线索」，或等客户回复后自动升级" : "当前条件下抓取库暂无线索"}，可清空筛选，或切到「自动化搜客」让 Muse 批量挖掘</td></tr>`;
+      : `<tr><td colspan="6" class="lead-empty">${isSent ? "已发信库暂无符合条件的客户——发过开发信但未回复的客户会自动转到这里，不再占用关键线索名额；回复/高意向/成交后自动回关键线索库" : isKey ? "关键线索库暂无符合条件的客户，可在抓取库点「升为关键线索」，或等客户回复后自动升级" : "抓取库已清空——新搜客/导入只入关键线索库（综合分≥75），未达标直接丢弃不保留"}，可清空筛选，或切到「自动化搜客」让 Muse 批量挖掘</td></tr>`;
 
     const isMine = crmState.ownerFilter === crmState.currentUser.name;
     const hasActiveChip = isMine || crmState.qualityFilter || crmState.hasContactOnly || crmState.openedNoReplyOnly || crmState.channelVerdictFilter || crmState.dueOnly || crmState.statusFilter || crmState.countryFilter || crmState.channelFilter || crmState.sizeFilter;
@@ -666,6 +666,7 @@
         </span>
         <button type="button" class="crm-qchip ${crmState.openedNoReplyOnly ? "on" : ""}" id="q-opened" title="打开过开发信但还没回复的客户，优先跟进。只统计后台「直接发送」的邮件；打开靠图片加载判断，屏蔽图片看不到、Apple 隐私预加载的疑似打开不计入">已打开未回复 ${crmState.stats.openedNoReplyCount || 0}</button>
         ${hasActiveChip ? `<button type="button" class="crm-btn" id="q-reset" style="padding:4px 9px;font-size:11px">清空筛选</button>` : ""}
+        ${library === "scraped" && (crmState.stats.scrapedCount || 0) > 0 ? `<button type="button" class="crm-qchip" id="cleanup-scraped-btn" title="删除抓取库里未发信、未回复的存量线索。关键线索库和已发信库不受影响；新搜客只入关键库，抓取库以后基本为空">清理抓取库（${crmState.stats.scrapedCount} 家）</button>` : ""}
         <span id="crm-bulk-bar" style="margin-left:auto;font-size:12px;color:#6b7280;display:${crmState.selectedIds.size ? "inline" : "none"}">已选 <b id="crm-selected-count">${crmState.selectedIds.size}</b> 家
           ${isSent ? "" : `<button type="button" class="crm-qchip" id="bulk-library-btn">${isKey ? "批量移回抓取库" : "批量升为关键线索"}</button>`}
           <button type="button" class="crm-qchip" id="bulk-clear-btn">取消选择</button></span>
@@ -789,6 +790,20 @@
         toast(`已移动 ${res.updated ?? ids.length} 家到${isKey ? "抓取库" : "关键线索库"}${res.blocked ? `，${res.blocked} 家因已发信/已回复/同行规则未移动（以发信状态为准）` : ""}`);
         crmState.selectedIds.clear(); loadLeads();
       } catch (e) { toast("批量移动失败：" + e.message, true); }
+    });
+    const cleanupBtn = document.getElementById("cleanup-scraped-btn");
+    if (cleanupBtn) cleanupBtn.addEventListener("click", async () => {
+      try {
+        const preview = await apiJson("/api/admin/leads", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "cleanup_scraped", dryRun: true }) });
+        if (!preview.deletable) return toast("抓取库没有可清理的存量（已发信/已回复的不会删）");
+        const ok = await crmConfirm(`确认清理抓取库 ${preview.deletable} 家？只删未发信、未回复的存量，关键线索库（${preview.libraryCounts.key} 家）和已发信库（${preview.libraryCounts.sent} 家）不受影响。删除后不可恢复。`);
+        if (!ok) return;
+        const res = await apiJson("/api/admin/leads", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "cleanup_scraped", dryRun: false, confirm: "cleanup_scraped", protectedIds: preview.protectedIds || [] }) });
+        toast(`抓取库清理完成：删除 ${res.deleted} 家，抓取库剩 ${res.libraryCounts.scraped} 家，关键库 ${res.libraryCounts.key} 家，已发信 ${res.libraryCounts.sent} 家`);
+        crmState.selectedIds.clear(); loadLeads();
+      } catch (e) { toast("清理抓取库失败：" + e.message, true); }
     });
     const bulkClear = document.getElementById("bulk-clear-btn");
     if (bulkClear) bulkClear.addEventListener("click", () => { crmState.selectedIds.clear(); renderCrm(); });
@@ -1250,7 +1265,7 @@ ${section("⑥ 评分拆解（综合 " + (lead.composite_score ?? "—") + " 分
             <div class="crm-flow-step"><span>STEP 05</span><span>自动入库</span></div>
             <div class="crm-flow-title">直推至「获客线索」</div>
             <div class="crm-flow-hint">${crmState.flowOpen[5] ? "点击收起 ▾" : "点击查看 ▸"}</div>
-            <div class="crm-flow-desc">自动写入抓取库（达标自动升关键线索库），打上来源途径与品类标签、匹配 8 语种开发信，并生成本次入库战报。</div>
+            <div class="crm-flow-desc">只写入关键线索库（综合分≥75，未达标直接丢弃不保留），打上来源途径与品类标签、匹配 8 语种开发信，并生成本次入库战报。</div>
             <div class="crm-flow-badges"><span class="crm-flow-badge">零手动导入</span><span class="crm-flow-badge">自动配语种</span></div>
           </div>
         </div>
@@ -1831,12 +1846,15 @@ ${section("⑥ 评分拆解（综合 " + (lead.composite_score ?? "—") + " 分
       };
       if (!payload.company) return toast("请填写公司名称", true);
       try {
-        await apiJson("/api/admin/leads", {
+        const saveRes = await apiJson("/api/admin/leads", {
           method: isEdit ? "PUT" : "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload)
         });
-        toast(isEdit ? "线索已更新" : "线索已新增");
+        if (!isEdit && !saveRes.inserted) {
+          return toast(saveRes.filteredCompetitor ? "未保存：判定为同行制造商，不入库" : saveRes.filteredBelowKey ? "未保存：综合分未达 75 分，只入关键库规则下直接丢弃（已回复/高意向/询盘客户除外）" : "未保存：与已有线索重复", true);
+        }
+        toast(isEdit ? "线索已更新" : "线索已新增到关键线索库");
         close();
         loadLeads();
       } catch (e) {
@@ -1903,7 +1921,7 @@ ${section("⑥ 评分拆解（综合 " + (lead.composite_score ?? "—") + " 分
             <h3 style="margin:0">批量导入线索（支持 Muse JSON 或 CSV）</h3>
             <button type="button" class="crm-btn" id="imp-close">关闭</button>
           </div>
-          <p style="font-size:12px;color:#6b7280;margin:0 0 10px">直接粘贴 Muse 输出的 JSON 数组，或上传/粘贴 CSV 表格，系统自动按邮箱/主域名去重、自动评分并识别开发信语言。</p>
+          <p style="font-size:12px;color:#6b7280;margin:0 0 10px">直接粘贴 Muse 输出的 JSON 数组，或上传/粘贴 CSV 表格，系统自动按邮箱/主域名去重、自动评分并识别开发信语言。只入关键线索库：综合分（价值×60%+突破×40%）&lt;75 直接丢弃不保留（已回复/高意向/询盘客户除外）。</p>
           <input type="file" id="imp-file" accept=".json,.csv,.txt" style="margin-bottom:10px;font-size:12px" />
           <textarea class="crm-ta" id="imp-text" rows="10" placeholder='[{"company":"Example GmbH","contact":"Max Weber","contact_title":"Purchasing Manager","email":"m.weber@example.de","country":"Germany","muse_channel":"google"}]'></textarea>
           <div style="margin-top:12px;display:flex;justify-content:flex-end;gap:8px">
@@ -1944,7 +1962,7 @@ ${section("⑥ 评分拆解（综合 " + (lead.composite_score ?? "—") + " 分
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ source: "muse", items })
         });
-        toast(`导入成功：新增 ${res.inserted} 条（均分 ${res.avgScore || 0}），跳过重复 ${res.skipped} 条`);
+        toast(`导入完成：入关键库 ${res.inserted} 条（均分 ${res.avgScore || 0}），综合分<75 丢弃 ${res.filteredBelowKey || 0} 条，同行剔除 ${res.filteredCompetitor || 0} 条，跳过重复 ${res.skipped} 条`);
         close();
         loadLeads();
       } catch (e) {

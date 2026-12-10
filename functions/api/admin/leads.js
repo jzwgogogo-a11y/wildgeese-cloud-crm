@@ -66,7 +66,9 @@ export function normalizeCustomsCount(val, status) {
   return Math.max(-1, Math.min(100000, n));
 }
 
-// 线索分库：scraped=抓取库（搜客抓取总库）/ key=关键线索库 / sent=已发信库
+// 线索分库：scraped=抓取库（存量遗留，2026-12-10 起新导入不再进）/ key=关键线索库 / sent=已发信库
+// 入库规则（用户 2026-12-10 定）：搜客/手动导入只入关键库——综合分 <75 直接丢弃不保留，
+// 已回复/高意向/已成交/官网询盘转入等真实客户不受此限；抓取库只剩存量与手动移回的，待清理。
 // 自动规则（页面同步说明，用户 2026-12-10 定）：未发信且综合分 ≥75 分自动流入关键线索库
 // （综合分 = 价值分×60% + 突破分×40%，价值分含动态互动加分，冷线索即静态分；
 //  不再设信息完整度门槛）；已发信（email_count>0）且未回复/非高意向/未成交的自动转
@@ -159,6 +161,8 @@ export function resolveLeadLibrary(row, evaluated) {
   const status = String(row.status || "");
   const isCompetitor = normalizeChannelVerdict(row.channel_verdict) === "competitor";
   if (KEY_STATUSES.has(status)) return "key";
+  // 官网询盘转入是真实客户，不受综合分门槛限制，常驻关键库
+  if (String(row.source || "") === "website_inquiry" || String(row.muse_channel || "") === "inquiry") return "key";
   if (isCompetitor) return "scraped";
   if (hasSentEmail(row)) return "sent";
   const composite = evaluated ? evaluated.composite_score : evaluateLeadQuality(row).composite_score;
@@ -952,6 +956,51 @@ export async function onRequestGet(context) {
   }
 }
 
+// 抓取库存量清理（用户 2026-12-10 确认清理 283 家）：只删仍在抓取库、未发信、
+// 未回复/非高意向/未成交/非退信、非官网询盘转入的线索。执行前先强制分库重算，
+// 综合 ≥75 的先升关键库、已发信的先转已发信库，绝不误删关键/已发信客户。
+const CLEANUP_SCRAPED_WHERE = `lead_library = 'scraped'
+  AND COALESCE(email_count, 0) = 0
+  AND COALESCE(last_emailed_at, '') = ''
+  AND status NOT IN ('emailed', 'replied', 'qualified', 'won', 'bounced')
+  AND COALESCE(source, '') NOT IN ('website_inquiry', 'subscriber')
+  AND COALESCE(muse_channel, '') NOT IN ('inquiry', 'subscriber')`;
+export async function cleanupScrapedLeads(env, dryRun, extraProtectedIds = []) {
+  // 先快照当前关键/已发信库的 id：即使重算时分数变化把某家暂时降到抓取库，
+  // 本次清理也绝不删它（只删清理前就在抓取库的存量）。
+  await ensureColumns(env, LEAD_EXTRA);
+  let protectedIds = [];
+  try {
+    const prot = await env.DB.prepare(
+      `SELECT id FROM crm_leads WHERE lead_library IN ('key', 'sent')`).all();
+    protectedIds = (prot.results || []).map((r) => Number(r.id)).filter((n) => Number.isInteger(n) && n > 0);
+    // 预览时快照的关键/已发信 id 由前端带回执行请求：预览触发的重算即使把某家
+    // 暂时降到抓取库，执行时也仍受保护，不会被顺手删掉。
+    for (const n of extraProtectedIds) if (Number.isInteger(n) && n > 0 && !protectedIds.includes(n)) protectedIds.push(n);
+  } catch {}
+  await ensureLeadLibraries(env, true);
+  const where = CLEANUP_SCRAPED_WHERE
+    + (protectedIds.length ? ` AND id NOT IN (${protectedIds.join(",")})` : "");
+  const countRow = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM crm_leads WHERE ${where}`).first();
+  const deletable = Number(countRow && countRow.n || 0);
+  let deleted = 0;
+  if (!dryRun && deletable > 0) {
+    await env.DB.prepare(
+      `DELETE FROM crm_email_logs WHERE lead_id IN (SELECT id FROM crm_leads WHERE ${where})`).run();
+    const res = await env.DB.prepare(`DELETE FROM crm_leads WHERE ${where}`).run();
+    deleted = (res && res.meta && res.meta.changes) || 0;
+  }
+  const libs = await env.DB.prepare(
+    `SELECT lead_library, COUNT(*) AS n FROM crm_leads GROUP BY lead_library`).all();
+  const libraryCounts = { scraped: 0, key: 0, sent: 0 };
+  for (const r of libs.results || []) {
+    const lib = normalizeLeadLibrary(r.lead_library, "");
+    libraryCounts[lib] = (libraryCounts[lib] || 0) + Number(r.n || 0);
+  }
+  return { deletable, deleted, libraryCounts, protectedIds };
+}
+
 export async function onRequestPost(context) {
   const { request, env } = context;
   let body;
@@ -959,6 +1008,23 @@ export async function onRequestPost(context) {
     body = await request.json();
   } catch {
     return jsonResponse({ ok: false, error: "invalid_json" }, 400);
+  }
+
+  // 抓取库清理：{ action: "cleanup_scraped", dryRun: true } 先报可删家数；
+  // 真删必须带 confirm: "cleanup_scraped"，防误触。只删抓取库未发信存量（见 cleanupScrapedLeads）。
+  if (body && body.action === "cleanup_scraped") {
+    try {
+      const dryRun = body.dryRun !== false;
+      if (!dryRun && body.confirm !== "cleanup_scraped") {
+        return jsonResponse({ ok: false, error: "confirm_required", message: "清理抓取库需要确认" }, 400);
+      }
+      const extraProtected = Array.isArray(body.protectedIds)
+        ? body.protectedIds.map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 2000) : [];
+      const result = await cleanupScrapedLeads(env, dryRun, extraProtected);
+      return jsonResponse({ ok: true, dryRun, ...result });
+    } catch (e) {
+      return jsonResponse({ ok: false, error: "server_error", message: "清理抓取库失败：" + String(e && e.message || e) }, 500);
+    }
   }
 
   const rawList = Array.isArray(body && body.items) ? body.items : [body];
@@ -977,6 +1043,7 @@ export async function onRequestPost(context) {
   let inserted = 0;
   let skipped = 0;
   let filteredLowScore = 0;
+  let filteredBelowKey = 0;
   let filteredCompetitor = 0;
   let scoreSum = 0;
   const createdIds = [];
@@ -1053,7 +1120,6 @@ export async function onRequestPost(context) {
       const importsFromChina = normalizeTriState(raw.imports_from_china ?? raw.importsFromChina);
       const painPoints = cleanStr(raw.pain_points || raw.painPoints, 1000);
       const breakthroughNotes = cleanStr(raw.breakthrough_notes || raw.breakthroughNotes, 1000);
-      const requestedLibrary = raw.lead_library || raw.leadLibrary || raw.library || body.library;
 
       // Deduplicate globally across all owners by email or normalized website host (if no email or same host with generic email)
       if (email && existingEmails.has(email)) {
@@ -1087,27 +1153,30 @@ export async function onRequestPost(context) {
         has_own_factory: hasOwnFactory, imports_from_china: importsFromChina,
         pain_points: painPoints, breakthrough_notes: breakthroughNotes
       });
-      // 同行制造商不入库（搜客批次）：我们自己做代工贴牌，不搜国内/目标市场代工同行；
-      // 手动新增的同行保留在抓取库并明确标记，方便人工核对，不自动升关键库。
-      if (channelVerdict === "competitor" && source === "muse") {
+      // 同行制造商不入库：我们自己做代工贴牌，不搜国内/目标市场代工同行；
+      // 搜客与手动导入同一规则（手动单条新增也走这里，同样丢弃并计数）。
+      if (channelVerdict === "competitor" && !KEY_STATUSES.has(status)) {
         filteredCompetitor += 1;
         continue;
       }
-      // 分库归属：已回复/高意向/成交自动关键库；已发信未回复自动已发信库；
-      // 未发信综合分≥75 自动流入关键线索库；显式指定 key（深挖齐全并说明理由）也进关键库
-      // 并打手动指定标记、重算不降级；其余进抓取库。综合 ≥75 / 已回复等自动进关键库是硬规则，
-      // 显式填 scraped 也不能压住（以前入库报 scraped、列表刷新又自动升 key，战报与实际对不上）；
-      // 显式填 sent 无效——未发信不能手动进已发信库，发信状态为准。
-      const explicitKey = String(requestedLibrary || "").toLowerCase() === "key";
-      const leadLibrary = KEY_STATUSES.has(status) ? "key"
-        : channelVerdict === "competitor" ? "scraped"
+      // 只入关键库（用户 2026-12-10 定）：综合分 <75 直接丢弃不保留，不再进抓取库；
+      // 显式填 key 也不能绕过。例外只有真实客户：已回复/高意向/已成交、
+      // 官网询盘转入（source=website_inquiry 或 muse_channel=inquiry）。
+      const isRealCustomer = KEY_STATUSES.has(status)
+        || source === "website_inquiry" || museChannel === "inquiry";
+      if (!isRealCustomer && evaluated.composite_score < KEY_COMPOSITE_SCORE_THRESHOLD) {
+        filteredBelowKey += 1;
+        continue;
+      }
+      // 分库归属：已回复/高意向/成交/询盘转入自动关键库；已发信未回复（综合≥75）自动已发信库；
+      // 未发信综合分≥75 自动流入关键线索库。显式填 scraped/sent 无效——
+      // 未达标已在上面丢弃，达标一律关键库，发信状态为准。
+      const leadLibrary = isRealCustomer ? "key"
         : status === "emailed" ? "sent"
-        : (evaluated.composite_score >= KEY_COMPOSITE_SCORE_THRESHOLD || explicitKey) ? "key"
-        : "scraped";
-      const leadLibraryManual = leadLibrary === "key" && explicitKey && !KEY_STATUSES.has(status)
-        && evaluated.composite_score < KEY_COMPOSITE_SCORE_THRESHOLD ? 1 : 0;
+        : "key";
+      const leadLibraryManual = 0;
 
-      if (minScore > 0 && evaluated.quality_score < minScore) {
+      if (!isRealCustomer && minScore > 0 && evaluated.quality_score < minScore) {
         filteredLowScore += 1;
         continue;
       }
@@ -1139,14 +1208,14 @@ export async function onRequestPost(context) {
 
     const avgScore = inserted > 0 ? Math.round(scoreSum / inserted) : 0;
 
-    if (defaultSource === "muse" && (inserted > 0 || skipped > 0 || filteredLowScore > 0)) {
+    if (defaultSource === "muse" && (inserted > 0 || skipped > 0 || filteredLowScore > 0 || filteredBelowKey > 0 || filteredCompetitor > 0)) {
       try {
         await env.DB.prepare(
           `INSERT INTO crm_muse_runs (operator, target_market, target_count, min_score, inserted, skipped, filtered_low_score, avg_score, channel_breakdown)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).bind(
           defaultOwner, targetMarket || cleanStr(rawList[0] && rawList[0].country, 80),
-          targetCount || rawList.length, minScore, inserted, skipped, filteredLowScore, avgScore,
+          targetCount || rawList.length, minScore, inserted, skipped, filteredLowScore + filteredBelowKey, avgScore,
           JSON.stringify(channelCounts)
         ).run();
       } catch {}
@@ -1157,6 +1226,8 @@ export async function onRequestPost(context) {
       inserted,
       skipped,
       filteredLowScore,
+      filteredBelowKey,
+      discardedBelowKey: filteredBelowKey,
       filteredCompetitor,
       avgScore,
       channelBreakdown: channelCounts,
