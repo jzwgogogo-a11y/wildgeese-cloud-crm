@@ -127,6 +127,34 @@
     loadedOnce: false
   };
 
+  // 搜客配置持久化：刷新页面不丢失（以前只存内存，刷新回默认 Germany/20家/65分）
+  const MUSE_CFG_KEY = "wg_muse_search_config_v1";
+  function saveMuseConfig() {
+    try {
+      localStorage.setItem(MUSE_CFG_KEY, JSON.stringify({
+        museTarget: crmState.museTarget, museCountPreset: crmState.museCountPreset,
+        museCustomCount: crmState.museCustomCount, museMinScorePreset: crmState.museMinScorePreset,
+        museCustomMinScore: crmState.museCustomMinScore, museProductKeywords: crmState.museProductKeywords,
+        museIndustry: crmState.museIndustry, museCustomerTypes: crmState.museCustomerTypes,
+        museSenderUserId: crmState.museSenderUserId
+      }));
+    } catch {}
+  }
+  function loadMuseConfig() {
+    try {
+      const cfg = JSON.parse(localStorage.getItem(MUSE_CFG_KEY) || "null");
+      if (!cfg || typeof cfg !== "object") return;
+      for (const k of ["museTarget","museCountPreset","museCustomCount","museMinScorePreset","museCustomMinScore","museProductKeywords","museIndustry","museSenderUserId"]) {
+        if (cfg[k] !== undefined && cfg[k] !== null && cfg[k] !== "") crmState[k] = cfg[k];
+      }
+      if (Array.isArray(cfg.museCustomerTypes) && cfg.museCustomerTypes.length) {
+        crmState.museCustomerTypes = cfg.museCustomerTypes.filter((t) => CUSTOMER_TYPE_OPTIONS.includes(t));
+        if (!crmState.museCustomerTypes.length) crmState.museCustomerTypes = [...CUSTOMER_TYPE_OPTIONS];
+      }
+    } catch {}
+  }
+  loadMuseConfig();
+
   function getMuseTargetCount() {
     return crmState.museCountPreset === "custom"
       ? Math.max(5, Math.min(300, Number(crmState.museCustomCount) || 20))
@@ -1026,6 +1054,7 @@
   }
 
   function renderMuseTab(container) {
+    saveMuseConfig();
     const targets = getMuseTargets();
     const target = targets.join(", ");
     const count = getMuseTargetCount();

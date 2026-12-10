@@ -10,7 +10,9 @@ const VALID_CHANNELS = new Set(["google", "expo", "maps", "tender", "customs", "
 
 const FREE_MAIL_RE = /@(gmail|yahoo|hotmail|outlook|live|qq|163|126|icloud|aol|protonmail|mail|gmx|web)\./i;
 const PROCUREMENT_PREFIX_RE = /^(purchasing|procurement|buyer|buying|einkauf|sourcing|supply|supplychain|product|merchandising|orders|order|import|ek|achats|compras)@/i;
-const GENERIC_PREFIX_RE = /^(info|sales|contact|kontakt|office|admin|service|hello|support|marketing|enquiries|enquiry|inquiry|mail|general|team|export|vertrieb|verkauf|bonjour|hola|ciao|post|reception|hr|jobs|billing|accounts)@/i;
+// 泛/部门邮箱：含客服、投资者关系、展厅等部门口径与 sales 变体（sales03@、sales.johor@、salesmanager@），
+// 这类邮箱够不着决策人，不能按个人直达计分（2026-12-10 搜客检查：ir@/cs@/feedback@ 等被误判直达）
+const GENERIC_PREFIX_RE = /^(info|sales\d*|sales[._-][a-z]+|salesmanager|contact|kontakt|office|admin|service|hello|support|marketing|enquiries|enquiry|inquiry|mail|general|team|export|vertrieb|verkauf|bonjour|hola|ciao|post|reception|hr|jobs|billing|accounts|cs|ir|pr|feedback|customerservice|customer[-_]?service|showroom|connect|corporate|communications|franchising|b2b|customers|customercare|customer[-_]?care|helpdesk|hotline|webmaster|noreply|no-reply)@/i;
 
 const DECISION_TITLE_RE = /(ceo|owner|founder|co-founder|president|director|managing director|\bmd\b|geschäftsführer|geschaeftsfuehrer|inhaber|prokurist|partner|\bvp\b|head of|purchasing|procurement|buyer|einkauf|einkaufsleiter|sourcing|supply chain|product manager|category manager|merchandising|import manager|general manager|gm|采购|老板|总经理|总监|负责人)/i;
 const CORE_PRODUCT_RE = /(20471|ansi\s*107|hi-?vis|high[\s-]?vis|warnschutz|en\s*343|rainwear|waterproof|fr\s|flame|fire[\s-]?retardant|1149|13034|workwear|ppe|arbeitsschutz|schutzbekleidung|safety|protective|epi|epp|反光|雨衣|阻燃|防静电|防化|劳保|工装|防护)/i;
@@ -26,7 +28,10 @@ function normalizeChannel(val, source) {
   if (/tender|gov|world.?bank|招标|中标/.test(s)) return "tender";
   if (/customs|import|企业库|海关/.test(s)) return "customs";
   if (/linkedin|决策人/.test(s)) return "linkedin";
-  if (/google|搜客/.test(s)) return "google";
+  // 搜客实际产出过 web_search / web_search_2026-12-10 / distributor 等值，
+  // 以前归一成空、渠道统计整批丢失（2026-12-10 检查：290 家中 17 家渠道为空）
+  if (/google|web[_\s-]?search|online[_\s-]?search|搜客|网络搜索|官网搜索/.test(s)) return "google";
+  if (/distributor|dealer|经销商名录|分销商名录/.test(s)) return "google";
   if (source === "website_inquiry") return "inquiry";
   if (source === "subscriber") return "subscriber";
   if (source === "goodjob_migration") return "migration";
@@ -293,7 +298,11 @@ export function evaluateBreakthrough(row, ctx = {}) {
   }
   const painPoints = String(row.pain_points || "").trim();
   const painExplicitNone = /^(无|没有|未发现|none|no)$/i.test(painPoints);
-  const painInferred = !painPoints && PAIN_RE.test(`${row.notes || ""} ${row.breakthrough_notes || ""}`);
+  // 「暂无公开证据；……潜在痛点，待核实」是无证据的推测，不是已记录痛点：
+  // 以前按已记录痛点给 22/25 分，突破分整批虚高（2026-12-10 检查：41 家偏差、最高 +12）。
+  // 这类写法按无证据基线处理；有实证的痛点请写清来源、不要以「暂无」开头。
+  const painNoEvidence = !painExplicitNone && /^(暂无|无公开证据|未查到|没有公开|no (public )?evidence)/i.test(painPoints);
+  const painInferred = (!painPoints || painNoEvidence) && PAIN_RE.test(`${row.notes || ""} ${row.breakthrough_notes || ""}`) && !painNoEvidence;
 
   // 1. 体量合适度 (30)：中型最高，太大明显压低（优先不找太大客户）
   const bounds = employeeRangeBounds(row.employee_range);
@@ -314,7 +323,7 @@ export function evaluateBreakthrough(row, ctx = {}) {
 
   // 2. 现成痛点 (25)：有证据才加分
   let painPts, painBasis;
-  if (painPoints && !painExplicitNone) {
+  if (painPoints && !painExplicitNone && !painNoEvidence) {
     const kinds = ["起订", "补单", "交期", "缺口", "断货", "成本", "价格"].filter((k) => painPoints.includes(k)).length;
     painPts = kinds >= 2 ? 25 : 22;
     painBasis = `已记录痛点：${painPoints.slice(0, 120)}`;
@@ -352,7 +361,7 @@ export function evaluateBreakthrough(row, ctx = {}) {
   let total = Math.round(sizePts + painPts + chinaPts + reachPts);
   if (hasOwnFactory === "yes") total = Math.min(total, 40); // 有自有工厂封顶
   if (verdict === "competitor") total = Math.min(total, 25); // 同行不是客户
-  const estimated = hasOwnFactory === "unknown" || importsFromChina === "unknown" || (!painPoints && !painInferred) || (!bounds && sizeLabel === "unknown");
+  const estimated = hasOwnFactory === "unknown" || importsFromChina === "unknown" || ((!painPoints || painNoEvidence) && !painInferred) || (!bounds && sizeLabel === "unknown");
   return {
     breakthrough_score: total,
     breakthrough_estimated: estimated,
@@ -572,7 +581,10 @@ export function inferLanguageFromCountry(country, explicitLang) {
   if (/spain|españa|mexico|méxico|chile|colombia|peru|argentina|ecuador|西班牙|墨西哥|智利|哥伦比亚|秘鲁|阿根廷/.test(c)) return "es";
   if (/brazil|brasil|portugal|巴西|葡萄牙/.test(c)) return "pt";
   if (/russia|kazakhstan|belarus|俄罗斯|哈萨克斯坦/.test(c)) return "ru";
-  if (/saudi|uae|emirates|qatar|kuwait|oman|bahrain|egypt|jordan|沙特|阿联酋|卡塔尔|科威特|阿曼|中东/.test(c)) return "ar";
+  // 海湾国家商务沟通以英语为主（实际开发信均发英语），缺省语言给 en；
+  // 以前推断成 ar，搜客 payload 没填 language 时整批会误发阿拉伯语（2026-12-10 检查）
+  if (/saudi|uae|emirates|qatar|kuwait|oman|bahrain|沙特|阿联酋|卡塔尔|科威特|阿曼|巴林/.test(c)) return "en";
+  if (/egypt|jordan|iraq|lebanon|morocco|algeria|tunisia|埃及|约旦|伊拉克|黎巴嫩|中东/.test(c)) return "ar";
   if (/china|taiwan|hong kong|中国/.test(c)) return "zh";
   return "en";
 }
@@ -899,15 +911,18 @@ export async function onRequestPost(context) {
 
   try {
     // Load existing emails & hosts once for fast, accurate global dedupe
-    const existingRes = await env.DB.prepare(`SELECT lower(email) AS email, website FROM crm_leads`).all();
+    const existingRes = await env.DB.prepare(`SELECT lower(email) AS email, website, company, country FROM crm_leads`).all();
     const existingEmails = new Set();
     const existingHosts = new Set();
+    const existingCompanyCountry = new Set();
+    const companyKey = (company, country) => `${String(company || "").trim().toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, "")}|${String(country || "").trim().toLowerCase()}`;
     for (const row of existingRes.results || []) {
       if (row.email) existingEmails.add(row.email);
       if (row.website) {
         const h = extractHost(row.website);
         if (h) existingHosts.add(h);
       }
+      if (row.company) existingCompanyCountry.add(companyKey(row.company, row.country));
     }
 
     for (const raw of rawList) {
@@ -975,6 +990,12 @@ export async function onRequestPost(context) {
         skipped += 1;
         continue;
       }
+      // 同公司同国家重复（换联系人邮箱/域名写法绕过上面两道时）：按公司+国家去重；
+      // 同集团不同国家子公司（country 不同）不误杀
+      if (existingCompanyCountry.has(companyKey(company, country))) {
+        skipped += 1;
+        continue;
+      }
 
       // Evaluate quality score before insertion when minScore threshold is enforced
       const evaluated = evaluateLeadQuality({
@@ -1000,10 +1021,13 @@ export async function onRequestPost(context) {
       }
       // 分库归属：显式指定优先；已回复/高意向/成交自动关键库；
       // 静态价值分≥75 自动流入关键线索库；其余进抓取库
+      // 静态 ≥75 / 已回复等自动进关键库是硬规则，显式填 scraped 也不能压住
+      // （以前入库报 scraped、列表刷新又自动升 key，战报与实际分库对不上）
       const leadLibrary = channelVerdict === "competitor" && !KEY_STATUSES.has(status) ? "scraped"
+        : (KEY_STATUSES.has(status) || evaluated.static_score >= KEY_STATIC_SCORE_THRESHOLD) ? "key"
         : ["key", "scraped"].includes(String(requestedLibrary || "").toLowerCase())
         ? String(requestedLibrary).toLowerCase()
-        : (KEY_STATUSES.has(status) || evaluated.static_score >= KEY_STATIC_SCORE_THRESHOLD ? "key" : "scraped");
+        : "scraped";
 
       if (minScore > 0 && evaluated.quality_score < minScore) {
         filteredLowScore += 1;
@@ -1019,13 +1043,16 @@ export async function onRequestPost(context) {
         companySize, employeeRange, sizeBasis, customsCount, customsLastImportAt, customsSource, customsStatus,
         leadLibrary, upstreamPartners, downstreamCustomers, customsOriginCountries, customsMainSuppliers, customsVolume, customsDetail,
         legalRepresentative, keyPersonName, keyPersonTitle, keyPersonEmail, keyPersonPhone, keyPersonSource, keyPersonStatus, keyPersonNote, channelVerdict, channelBasis, channelConfidence,
-        evaluated.breakthrough_score, evaluated.has_own_factory, evaluated.imports_from_china, painPoints, breakthroughNotes
+        // 落库保存搜客填写的原始三态（unknown 就存 unknown），不要把后端推断值写成已确认事实，
+        // 否则「估算待核实」标记会丢失、后续重算口径漂移
+        evaluated.breakthrough_score, hasOwnFactory, importsFromChina, painPoints, breakthroughNotes
       ).run();
 
       inserted += 1;
       scoreSum += evaluated.quality_score;
       if (email) existingEmails.add(email);
       if (host) existingHosts.add(host);
+      existingCompanyCountry.add(companyKey(company, country));
       const chKey = museChannel || "google";
       channelCounts[chKey] = (channelCounts[chKey] || 0) + 1;
       libraryCounts[leadLibrary] += 1;
