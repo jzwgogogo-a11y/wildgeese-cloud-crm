@@ -937,17 +937,54 @@ const LEGACY_FOLLOW2 = {
   ar: "إذا كانت ملابس السلامة ضمن خططكم هذا الموسم، في الوقت المناسب لكم، أرسلوا لي الموديلات التي تفكرون فيها — ويسعدني أن أجهز لكم عرض سعر. وإذا لم يكن الوقت مناسباً فلا مشكلة أبداً.",
   zh: "如果这个季节您正好在看安全工作服，你方便的时候把想做的款式发给我就好——我很乐意给你报个价。如果时机不合适，也完全没关系。"
 };
+// 存量自定义模板里的旧句可能带标点变体（弯引号 ’、不同破折号、多空格），
+// 也可能语言错位（如英文正文存在 ar 模板下、线索语言与模板语言不一致），
+// 精确 includes 会漏掉（2026-12-10 Al Rabih 预览仍是旧长句即此因）。
+// 因此匹配必须：①跨全部语言找旧句/其他版新句，换成该句语言的轮换版；
+// ②标点容错正则；③英文旧句再加句式兜底；④正文里若一版轮换句都没有，
+// 在落款前补入本语言轮换版——保证首封/跟进结尾必为四版之一。
+function flexibleCtaRegex(text) {
+  const esc = String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = esc
+    .replace(/['’]/g, "['’]")
+    .replace(/[-–—]/g, "[-–—]")
+    .replace(/ /g, "\\s+");
+  return new RegExp(pattern, "gi");
+}
 function rotateCtaInBody(body, lead, lang, stage) {
   let out = String(body || "");
   if (!out || stage === "sample") return out;
-  const copy = INTRO_COPY[lang] || INTRO_COPY.en;
+  const idx = ctaVariantIndex(lead);
   if (stage === "followup") {
-    const legacyFollow = LEGACY_FOLLOW2[lang];
-    if (legacyFollow && out.includes(legacyFollow)) out = out.split(legacyFollow).join(follow2For(lead, lang));
+    for (const l of Object.keys(LEGACY_FOLLOW2)) {
+      out = out.replace(flexibleCtaRegex(LEGACY_FOLLOW2[l]), follow2For(lead, l));
+    }
   }
-  const target = quoteCtaFor(lead, lang);
-  const candidates = [...(LEGACY_CTA[lang] || []), ...copy.ctas].filter((x) => x && x !== target);
-  for (const c of candidates) if (out.includes(c)) out = out.split(c).join(target);
+  for (const l of Object.keys(INTRO_COPY)) {
+    const targetL = INTRO_COPY[l].ctas[idx];
+    const candidates = [...(LEGACY_CTA[l] || []), ...INTRO_COPY[l].ctas].filter((x) => x && x !== targetL);
+    for (const c of candidates) out = out.replace(flexibleCtaRegex(c), targetL);
+  }
+  // 英文旧句句式兜底：措辞再有变体也整句换掉
+  const enTarget = INTRO_COPY.en.ctas[idx];
+  out = out
+    .replace(/Whenever you(?:['’]re| are) next looking[^.!?\n]*[.!?]/gi, enTarget)
+    .replace(/[^.!?\n]*\bno rush at all\b[^.!?\n]*[.!?]/gi, enTarget)
+    .replace(/[^.!?\n]*\bquote with lead time for your reference\b[^.!?\n]*[.!?]/gi, enTarget);
+  // 强制兜底：正文里没有任何一版轮换句（自定义模板自写结尾等）→ 落款前补入
+  const hasCta = Object.keys(INTRO_COPY).some((l) =>
+    INTRO_COPY[l].ctas.some((c) => flexibleCtaRegex(c).test(out)));
+  if (!hasCta) {
+    const insert = stage === "followup" ? follow2For(lead, lang) : quoteCtaFor(lead, lang);
+    const closings = [...Object.values(INTRO_COPY).map((c) => c.closing),
+      "Warm regards,", "Best regards,", "Kind regards,", "Regards,", "Sincerely,", "Many thanks,", "Thanks,"].filter(Boolean);
+    const lines = out.split("\n");
+    let at = lines.findIndex((line) =>
+      closings.some((c) => line.trim() === c) || /蒋子文|WILD GEESE|WhatsApp/i.test(line));
+    if (at < 0) at = lines.length;
+    lines.splice(at, 0, insert, "");
+    out = lines.join("\n").replace(/\n{3,}/g, "\n\n");
+  }
   return out;
 }
 
