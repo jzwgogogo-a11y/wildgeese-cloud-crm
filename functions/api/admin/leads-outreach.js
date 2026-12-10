@@ -1173,6 +1173,8 @@ async function handleOutreachPost(context) {
     ).bind(leadId, toEmail, fromAddr, lang, subject, emailBody, operator, stage).run();
     await env.DB.prepare(
       `UPDATE crm_leads SET status = CASE WHEN status = 'new' THEN 'emailed' ELSE status END,
+       lead_library = CASE WHEN status IN ('replied','qualified','won') THEN 'key'
+                           WHEN channel_verdict = 'competitor' THEN 'scraped' ELSE 'sent' END,
        language = ?, email_count = email_count + 1, last_emailed_at = datetime('now'),
        next_follow_at = ?, updated_at = datetime('now') WHERE id = ?`
     ).bind(lang, nextFollow, leadId).run();
@@ -1228,6 +1230,8 @@ async function handleOutreachPost(context) {
       }
       await env.DB.prepare(
         `UPDATE crm_leads SET status = CASE WHEN status = 'new' THEN 'emailed' ELSE status END,
+         lead_library = CASE WHEN status IN ('replied','qualified','won') THEN 'key'
+                             WHEN channel_verdict = 'competitor' THEN 'scraped' ELSE 'sent' END,
          language = ?, email_count = email_count + 1, last_emailed_at = datetime('now'),
          next_follow_at = ?, updated_at = datetime('now') WHERE id = ?`
       ).bind(lang, nextFollow, leadId).run();

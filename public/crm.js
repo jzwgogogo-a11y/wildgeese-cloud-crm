@@ -75,7 +75,7 @@
   const DEFAULT_PRODUCT_KEYWORDS = "hi-vis vest, hi-vis jacket, hi-vis hoodie, hi-vis rainwear, FR workwear";
   const DEFAULT_INDUSTRY = ""; // 空 = 不限行业；选了重点行业才存重点行业名（逗号分隔可多选）
 
-  const LIBRARY_LABEL = { scraped: "抓取库", key: "关键线索库" };
+  const LIBRARY_LABEL = { scraped: "抓取库", key: "关键线索库", sent: "已发信" };
   const KEY_PERSON_LABEL = { found: "已找到", not_found: "未找到", unchecked: "未查" };
   const VERDICT_LABEL = { distributor: "确定渠道分销", suspected: "疑似渠道", brand: "品牌商", end_user: "终端采购", rental_service: "工装租赁服务商", purchasing_alliance: "采购联盟", importer_wholesaler: "进口批发商", ecommerce_retailer: "电商零售商", chain_private_label: "连锁零售自有品牌", competitor: "同行制造商", unknown: "未判定" };
   const CONFIDENCE_LABEL = { high: "高", medium: "中", low: "低" };
@@ -100,7 +100,7 @@
     items: [],
     stats: {
       total: 0, newCount: 0, emailedCount: 0, repliedCount: 0,
-      bouncedCount: 0, dueFollowCount: 0, qualitySCount: 0, qualityACount: 0, qualitySACount: 0, scrapedCount: 0, keyCount: 0
+      bouncedCount: 0, dueFollowCount: 0, qualitySCount: 0, qualityACount: 0, qualitySACount: 0, scrapedCount: 0, keyCount: 0, sentLibraryCount: 0
     },
     countries: [],
     channelStats: {},
@@ -405,7 +405,7 @@
   async function loadLeads(append) {
     if (!append) crmState.offset = 0;
     const params = new URLSearchParams();
-    params.set("library", crmState.tab === "key" ? "key" : "scraped");
+    params.set("library", ["key", "sent"].includes(crmState.tab) ? crmState.tab : "scraped");
     if (crmState.statusFilter) params.set("status", crmState.statusFilter);
     if (crmState.countryFilter) params.set("country", crmState.countryFilter);
     if (crmState.channelFilter) params.set("channel", crmState.channelFilter);
@@ -505,6 +505,7 @@
         <button type="button" class="crm-tab ${crmState.tab === "muse" ? "on" : ""}" data-crm-tab="muse">自动搜客</button>
         <button type="button" class="crm-tab ${crmState.tab === "scraped" ? "on" : ""}" data-crm-tab="scraped">抓取库<b>${s.scrapedCount || 0}</b></button>
         <button type="button" class="crm-tab ${crmState.tab === "key" ? "on" : ""}" data-crm-tab="key">关键线索库<b>${s.keyCount || 0}</b></button>
+        <button type="button" class="crm-tab ${crmState.tab === "sent" ? "on" : ""}" data-crm-tab="sent">已发信<b>${s.sentLibraryCount || 0}</b></button>
         <button type="button" class="crm-tab ${crmState.tab === "settings" ? "on" : ""}" data-crm-tab="settings">发信设置</button>
       </div>
 
@@ -516,7 +517,7 @@
       btn.addEventListener("click", () => {
         crmState.tab = btn.dataset.crmTab;
         crmState.selectedIds.clear();
-        if (crmState.tab === "scraped" || crmState.tab === "key") loadLeads();
+        if (["scraped", "key", "sent"].includes(crmState.tab)) loadLeads();
         else renderCrm();
       });
     });
@@ -534,7 +535,7 @@
     document.getElementById("crm-batch-send-btn").addEventListener("click", openBatchSendModal);
     document.getElementById("crm-import-btn").addEventListener("click", openImportModal);
     document.getElementById("crm-export-btn").addEventListener("click", () => {
-      const lib = crmState.tab === "key" ? "key" : crmState.tab === "scraped" ? "scraped" : "";
+      const lib = ["key", "scraped", "sent"].includes(crmState.tab) ? crmState.tab : "";
       window.location.href = "/api/admin/leads?format=csv" + (lib ? "&library=" + lib : "");
     });
     document.getElementById("crm-sync-inq").addEventListener("click", async () => {
@@ -552,13 +553,14 @@
     });
 
     const bodyEl = document.getElementById("crm-body");
-    if (crmState.tab === "scraped" || crmState.tab === "key") renderListTab(bodyEl, crmState.tab);
+    if (["scraped", "key", "sent"].includes(crmState.tab)) renderListTab(bodyEl, crmState.tab);
     else if (crmState.tab === "muse") renderMuseTab(bodyEl);
     else renderSettingsTab(bodyEl);
   }
 
   function renderListTab(container, library) {
     const isKey = library === "key";
+    const isSent = library === "sent";
     const today = new Date().toISOString().slice(0, 10);
     const countryOpts = crmState.countries
       .map((c) => `<option value="${esc(c.name)}" ${crmState.countryFilter === c.name ? "selected" : ""}>${esc(c.name)} (${c.count})</option>`)
@@ -633,7 +635,9 @@
                 <button type="button" class="crm-btn primary" data-outreach-id="${item.id}">写开发信</button>
                 <details class="crm-more"><summary title="更多操作">⋯</summary><div class="crm-more-menu">
                   <button type="button" class="crm-btn" data-detail-id="${item.id}">查看详情</button>
-                  ${isKey
+                  ${isSent
+                    ? `<button type="button" class="crm-btn" disabled title="已发信未回复自动归已发信库，不占关键名额；客户回复/高意向/成交后自动回关键线索库。手动移动与发信状态冲突时以发信状态为准">已发信自动归库</button>`
+                    : isKey
                     ? `<button type="button" class="crm-btn" data-library-id="${item.id}" data-library-to="scraped">移回抓取库</button>`
                     : `<button type="button" class="crm-btn" data-library-id="${item.id}" data-library-to="key" title="升为关键线索，之后重点补全上下游/海关/关键负责人">升为关键线索</button>`}
                   <button type="button" class="crm-btn" data-edit-id="${item.id}">编辑补录</button>
@@ -645,7 +649,7 @@
             </td>
           </tr>`;
         }).join("")
-      : `<tr><td colspan="6" class="lead-empty">${isKey ? "关键线索库暂无符合条件的客户，可在抓取库点「升为关键线索」，或等客户回复后自动升级" : "当前条件下抓取库暂无线索"}，可清空筛选，或切到「自动化搜客」让 Muse 批量挖掘</td></tr>`;
+      : `<tr><td colspan="6" class="lead-empty">${isSent ? "已发信库暂无符合条件的客户——发过开发信但未回复的客户会自动转到这里，不再占用关键线索名额；回复/高意向/成交后自动回关键线索库" : isKey ? "关键线索库暂无符合条件的客户，可在抓取库点「升为关键线索」，或等客户回复后自动升级" : "当前条件下抓取库暂无线索"}，可清空筛选，或切到「自动化搜客」让 Muse 批量挖掘</td></tr>`;
 
     const isMine = crmState.ownerFilter === crmState.currentUser.name;
     const hasActiveChip = isMine || crmState.qualityFilter || crmState.hasContactOnly || crmState.openedNoReplyOnly || crmState.channelVerdictFilter || crmState.dueOnly || crmState.statusFilter || crmState.countryFilter || crmState.channelFilter || crmState.sizeFilter;
@@ -663,7 +667,7 @@
         <button type="button" class="crm-qchip ${crmState.openedNoReplyOnly ? "on" : ""}" id="q-opened" title="打开过开发信但还没回复的客户，优先跟进。只统计后台「直接发送」的邮件；打开靠图片加载判断，屏蔽图片看不到、Apple 隐私预加载的疑似打开不计入">已打开未回复 ${crmState.stats.openedNoReplyCount || 0}</button>
         ${hasActiveChip ? `<button type="button" class="crm-btn" id="q-reset" style="padding:4px 9px;font-size:11px">清空筛选</button>` : ""}
         <span id="crm-bulk-bar" style="margin-left:auto;font-size:12px;color:#6b7280;display:${crmState.selectedIds.size ? "inline" : "none"}">已选 <b id="crm-selected-count">${crmState.selectedIds.size}</b> 家
-          <button type="button" class="crm-qchip" id="bulk-library-btn">${isKey ? "批量移回抓取库" : "批量升为关键线索"}</button>
+          ${isSent ? "" : `<button type="button" class="crm-qchip" id="bulk-library-btn">${isKey ? "批量移回抓取库" : "批量升为关键线索"}</button>`}
           <button type="button" class="crm-qchip" id="bulk-clear-btn">取消选择</button></span>
       </div>
       <div class="crm-bar">
@@ -782,7 +786,7 @@
       try {
         const res = await apiJson("/api/admin/leads", { method: "PUT", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ ids, lead_library: isKey ? "scraped" : "key" }) });
-        toast(`已移动 ${res.updated || ids.length} 家到${isKey ? "抓取库" : "关键线索库"}`);
+        toast(`已移动 ${res.updated ?? ids.length} 家到${isKey ? "抓取库" : "关键线索库"}${res.blocked ? `，${res.blocked} 家因已发信/已回复/同行规则未移动（以发信状态为准）` : ""}`);
         crmState.selectedIds.clear(); loadLeads();
       } catch (e) { toast("批量移动失败：" + e.message, true); }
     });
@@ -1061,7 +1065,7 @@ ${section("⑥ 评分拆解（综合 " + (lead.composite_score ?? "—") + " 分
             `<div style="font-size:13px;font-weight:700;color:#1e3a8a;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:6px 10px;margin:10px 0 4px">价值评分 ${lead.quality_score || 0}/100（客户值多少钱 · 静态 ${lead.static_score || 0}/80 + 互动 ${lead.engage_score || 0}/20）</div>`,
             breakdownRows || row("评分", "", "暂无")
           ].join(""))}
-          <div style="font-size:12px;color:#6b7280;line-height:1.6">标「未查」的是还没核查、「暂无」的是查过或本就为空，点「编辑补录」可以补。综合分 ≥75（价值×60%+突破×40%）或已回复/高意向/已成交会自动进关键线索库；手动升入、已发信的不因重算降级。</div>
+          <div style="font-size:12px;color:#6b7280;line-height:1.6">标「未查」的是还没核查、「暂无」的是查过或本就为空，点「编辑补录」可以补。未发信综合分 ≥75（价值×60%+突破×40%）进关键线索库；已发信未回复自动转「已发信」库、不占关键名额，已回复/高意向/已成交回关键线索库；手动移动与发信状态冲突时以发信状态为准。</div>
         </div>
       </div>
     `;
@@ -1254,7 +1258,7 @@ ${section("⑥ 评分拆解（综合 " + (lead.composite_score ?? "—") + " 分
       </div>
 
       <div class="crm-card">
-        <h3>当前两库 · 获客途径分布</h3>
+        <h3>当前分库 · 获客途径分布</h3>
         ${chBarsHtml}
       </div>
     `;
@@ -1722,8 +1726,8 @@ ${section("⑥ 评分拆解（综合 " + (lead.composite_score ?? "—") + " 分
             <div><label style="font-size:12px;color:#6b7280">海关近12月进口次数（未查留空，查无填0）</label><input class="crm-in" id="f-customs-count" type="number" min="0" step="1" value="${Number(d.customs_import_count_12m) >= 0 ? esc(d.customs_import_count_12m) : ""}" placeholder="如 12" /></div>
             <div><label style="font-size:12px;color:#6b7280">最近进口时间</label><input class="crm-in" id="f-customs-last" value="${esc(d.customs_last_import_at || "")}" placeholder="2026-11 或 2026-11-20" /></div>
             <div><label style="font-size:12px;color:#6b7280">海关数据来源</label><input class="crm-in" id="f-customs-source" value="${esc(d.customs_source || "")}" placeholder="如 ImportYeti / 英国官方进口商名单" /></div>
-            <div><label style="font-size:12px;color:#6b7280">所属库</label>
-              <select class="crm-in" id="f-library">${Object.entries(LIBRARY_LABEL).map(([k, v]) => `<option value="${k}" ${(d.lead_library || (crmState.tab === "key" ? "key" : "scraped")) === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+            <div><label style="font-size:12px;color:#6b7280">所属库${d.lead_library === "sent" ? "（已发信自动归库，不可手动改；回复后回关键库）" : "（已发信后自动转已发信库）"}</label>
+              <select class="crm-in" id="f-library" ${d.lead_library === "sent" ? "disabled" : ""}>${Object.entries(LIBRARY_LABEL).filter(([k]) => k !== "sent" || d.lead_library === "sent").map(([k, v]) => `<option value="${k}" ${(d.lead_library || (crmState.tab === "key" ? "key" : "scraped")) === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
             <div><label style="font-size:12px;color:#6b7280">渠道判定（同行制造商评分封顶、不进关键库）</label>
               <select class="crm-in" id="f-verdict">${Object.entries(VERDICT_LABEL).map(([k, v]) => `<option value="${k}" ${(d.channel_verdict || "unknown") === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
             <div><label style="font-size:12px;color:#6b7280">判定把握程度</label>

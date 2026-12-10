@@ -48,7 +48,7 @@ export const LEAD_EXTRA = [
   ["crm_leads", "customs_last_import_at", "TEXT DEFAULT ''"],
   ["crm_leads", "customs_source", "TEXT DEFAULT ''"],
   ["crm_leads", "customs_status", "TEXT DEFAULT 'unchecked'"],
-  // 0015: 线索分库（抓取库 scraped / 关键线索库 key；空值由接口按状态自动归类）+ 关键信息完善
+  // 0015/0021: 线索分库（抓取库 scraped / 关键线索库 key / 已发信库 sent；空值由接口按发信状态自动归类）+ 关键信息完善
   ["crm_leads", "lead_library", "TEXT DEFAULT ''"],
   // 0019: 手动指定关键线索标记（手动升入=1，综合分重算不降级；移回抓取库清零）
   ["crm_leads", "lead_library_manual", "INTEGER DEFAULT 0"],

@@ -66,19 +66,29 @@ export function normalizeCustomsCount(val, status) {
   return Math.max(-1, Math.min(100000, n));
 }
 
-// 线索分库：scraped=抓取库（搜客抓取总库）/ key=关键线索库
-// 自动升级规则（页面同步说明，用户 2026-12-10 定）：综合分 ≥75 分自动流入关键线索库
+// 线索分库：scraped=抓取库（搜客抓取总库）/ key=关键线索库 / sent=已发信库
+// 自动规则（页面同步说明，用户 2026-12-10 定）：未发信且综合分 ≥75 分自动流入关键线索库
 // （综合分 = 价值分×60% + 突破分×40%，价值分含动态互动加分，冷线索即静态分；
-//  不再设信息完整度门槛）；已回复/高意向/已成交也自动进关键线索库；
-// 其余先进抓取库，手动可升/可移回（综合 ≥75 手动移回后，下次列表刷新/编辑会再次自动升入；
-// 手动升入的打 lead_library_manual 标记，综合分重算时不降级）。
+//  不再设信息完整度门槛）；已发信（email_count>0）且未回复/非高意向/未成交的自动转
+// 已发信库，不再占用关键线索名额；已回复/高意向/已成交回关键线索库（真实客户优先）；
+// 其余进抓取库。手动升/移回只对未发信线索有效，与发信状态冲突时以发信状态为准
+// （已发未回复手动升关键/移抓取都会被重算回已发信库；综合 ≥75 手动移回后刷新再升入；
+// 手动升入的打 lead_library_manual 标记，综合分重算时不降级，但发信后仍转已发信库）。
 export const KEY_COMPOSITE_SCORE_THRESHOLD = 75;
 export const KEY_STATUSES = new Set(["replied", "qualified", "won"]);
 export function normalizeLeadLibrary(val, status) {
   const s = String(val || "").trim().toLowerCase();
   if (["key", "critical", "关键", "关键线索库"].includes(s)) return "key";
+  if (["sent", "emailed_library", "已发信", "已发信库", "已发"].includes(s)) return "sent";
   if (["scraped", "scrape", "抓取", "抓取库"].includes(s)) return "scraped";
-  return KEY_STATUSES.has(String(status || "")) ? "key" : "scraped";
+  if (KEY_STATUSES.has(String(status || ""))) return "key";
+  return String(status || "") === "emailed" ? "sent" : "scraped";
+}
+// 是否已发过信：以 email_count>0 为准，status/last_emailed_at 作存量兜底证据
+export function hasSentEmail(row) {
+  return Number(row.email_count || 0) > 0
+    || String(row.status || "") === "emailed"
+    || Boolean(String(row.last_emailed_at || "").trim());
 }
 // 渠道判定：distributor=确定渠道分销 / suspected=疑似渠道 / brand=品牌商 /
 export function normalizeChannelVerdict(val) {
@@ -141,34 +151,36 @@ export function leadCompleteness(row) {
     missing: checks.filter(([, ok]) => !ok).map(([label]) => label)
   };
 }
-// 存量归属重算（列表/编辑/导入前都会跑）：按综合分 ≥75 重新分库——
-// 达标进关键库、未达标回抓取库；但已发信/已回复/高意向/已成交、手动指定关键
-// （lead_library_manual=1）、官网询盘转入的不降级，避免已跟进客户被移走；
-// 同行制造商不进关键库（已回复/高意向/成交的真实客户除外，即使已发信也移回）。
+// 存量归属重算（列表/编辑/导入前都会跑），优先级：
+// 已回复/高意向/已成交 → 关键库（真实客户优先）；同行制造商（非上述状态）→ 抓取库（规则不变）；
+// 已发信未回复 → 已发信库（不占关键名额，手动指定/综合达标也压不住）；
+// 未发信综合 ≥75 → 关键库；未发信手动指定关键/官网询盘转入且当前在关键库 → 保留关键；其余抓取库。
 export function resolveLeadLibrary(row, evaluated) {
   const status = String(row.status || "");
   const isCompetitor = normalizeChannelVerdict(row.channel_verdict) === "competitor";
-  if (isCompetitor && !KEY_STATUSES.has(status)) return "scraped";
   if (KEY_STATUSES.has(status)) return "key";
+  if (isCompetitor) return "scraped";
+  if (hasSentEmail(row)) return "sent";
   const composite = evaluated ? evaluated.composite_score : evaluateLeadQuality(row).composite_score;
   if (composite >= KEY_COMPOSITE_SCORE_THRESHOLD) return "key";
   const current = normalizeLeadLibrary(row.lead_library, status);
   const protectedKey = Number(row.lead_library_manual || 0) === 1
-    || Number(row.email_count || 0) > 0
-    || status === "emailed"
-    || Boolean(String(row.last_emailed_at || "").trim())
     || String(row.source || "") === "website_inquiry"
     || String(row.muse_channel || "") === "inquiry";
   return current === "key" && protectedKey ? "key" : "scraped";
 }
+// 分库规则版本：规则变更时递增，部署后首个列表请求强制存量重算（不受 10 分钟节流影响），
+// 保证已发信存量立即转入已发信库、关键库家数立即按新口径显示。
+export const LIBRARY_RULE_VERSION = 2;
 let lastLibraryRecalcAt = 0;
+let lastLibraryRecalcVersion = 0;
 export async function ensureLeadLibraries(env, force = false) {
   await ensureColumns(env, LEAD_EXTRA);
   // D1 读取量优化：存量分库重算要全表读一遍，列表刷新不必每次都跑。
   // 每 isolate 最多 10 分钟跑一次（冷启动首跑，部署新阈值后立即生效）；
   // 导入/编辑走 force 立即重算，保证刚改的数据马上归位。
   const nowMs = Date.now();
-  if (!force && nowMs - lastLibraryRecalcAt < 600000) return;
+  if (!force && lastLibraryRecalcVersion === LIBRARY_RULE_VERSION && nowMs - lastLibraryRecalcAt < 600000) return;
   lastLibraryRecalcAt = nowMs;
   try {
     const { results } = await env.DB.prepare(
@@ -180,6 +192,7 @@ export async function ensureLeadLibraries(env, force = false) {
         await env.DB.prepare(`UPDATE crm_leads SET lead_library=? WHERE id=?`).bind(target, row.id).run();
       }
     }
+    lastLibraryRecalcVersion = LIBRARY_RULE_VERSION;
   } catch {}
 }
 function inferTags(row) {
@@ -589,7 +602,8 @@ export function evaluateLeadQuality(row) {
     channel_verdict: channelVerdict,
     channel_confidence: channelConfidence,
     is_competitor: isCompetitor,
-    lead_library: normalizeLeadLibrary(row.lead_library, status),
+    // 归属按规则现算（与存量重算同口径）：DB 旧值未刷新时列表/统计也立即按新规则显示
+    lead_library: resolveLeadLibrary(row, { composite_score: compositeScore }),
     email_tracking: {
       tracked_sent: Number(tracking.tracked_sent || 0),
       open_count: humanOpens,
@@ -677,7 +691,7 @@ export async function onRequestGet(context) {
   const q = (url.searchParams.get("q") || "").trim();
   const format = (url.searchParams.get("format") || "").trim();
   const libraryParam = (url.searchParams.get("library") || "").trim().toLowerCase();
-  const libraryFilter = ["scraped", "key"].includes(libraryParam) ? libraryParam : "";
+  const libraryFilter = ["scraped", "key", "sent"].includes(libraryParam) ? libraryParam : "";
   const limit = Math.max(1, Math.min(1000, Number(url.searchParams.get("limit")) || 1000));
   const offset = Math.max(0, Number(url.searchParams.get("offset")) || 0);
   await ensureLeadLibraries(env);
@@ -781,7 +795,7 @@ export async function onRequestGet(context) {
           { large: "大", medium: "中", small: "小", unknown: "未知" }[r.company_size] || "未知", r.employee_range || "", r.size_basis || "",
           r.customs_import_count_12m, r.customs_last_import_at || "", r.customs_source || "",
           { found: "已查有记录", none: "已查无记录", not_public: "该国不公开", unchecked: "未查" }[r.customs_status] || "未查",
-          r.lead_library === "key" ? "关键线索库" : "抓取库",
+          r.lead_library === "key" ? "关键线索库" : r.lead_library === "sent" ? "已发信" : "抓取库",
           (r.completeness ? r.completeness.percent : 0) + "%",
           r.completeness ? r.completeness.missing.join("、") : "",
           r.legal_representative || "", r.key_person_name || "", r.key_person_title || "", r.key_person_email || "", r.key_person_phone || "", r.key_person_source || "",
@@ -840,7 +854,7 @@ export async function onRequestGet(context) {
       dueFollowCount: 0,
       qualitySCount: 0,
       qualityACount: 0,
-      qualitySACount: 0, scrapedCount: 0, keyCount: 0, competitorCount: 0, openedNoReplyCount: 0, doubleHighCount: 0
+      qualitySACount: 0, scrapedCount: 0, keyCount: 0, sentLibraryCount: 0, competitorCount: 0, openedNoReplyCount: 0, doubleHighCount: 0
     };
     const countryMap = {};
     const channelMap = {};
@@ -851,7 +865,10 @@ export async function onRequestGet(context) {
       else if (r.status === "bounced") stats.bouncedCount += 1;
       else if (r.status === "replied" || r.status === "qualified" || r.status === "won") stats.repliedCount += 1;
 
-      if (r.lead_library === "key") stats.keyCount += 1; else stats.scrapedCount += 1;
+      // 关键线索只算关键库内（未发关键 + 已回复等真实客户）；已发未回复在已发信库单独计
+      if (r.lead_library === "key") stats.keyCount += 1;
+      else if (r.lead_library === "sent") stats.sentLibraryCount += 1;
+      else stats.scrapedCount += 1;
       if (r.is_competitor) stats.competitorCount += 1;
       if (r.opened_no_reply) stats.openedNoReplyCount += 1;
       if (r.is_double_high) stats.doubleHighCount += 1;
@@ -964,7 +981,7 @@ export async function onRequestPost(context) {
   let scoreSum = 0;
   const createdIds = [];
   const channelCounts = {};
-  const libraryCounts = { scraped: 0, key: 0 };
+  const libraryCounts = { scraped: 0, key: 0, sent: 0 };
 
   try {
     // Load existing emails & hosts once for fast, accurate global dedupe
@@ -1076,13 +1093,16 @@ export async function onRequestPost(context) {
         filteredCompetitor += 1;
         continue;
       }
-      // 分库归属：已回复/高意向/成交自动关键库；综合分≥75 自动流入关键线索库；
-      // 显式指定 key（深挖齐全并说明理由）也进关键库并打手动指定标记、重算不降级；
-      // 其余进抓取库。综合 ≥75 / 已回复等自动进关键库是硬规则，显式填 scraped 也不能压住
-      // （以前入库报 scraped、列表刷新又自动升 key，战报与实际分库对不上）
+      // 分库归属：已回复/高意向/成交自动关键库；已发信未回复自动已发信库；
+      // 未发信综合分≥75 自动流入关键线索库；显式指定 key（深挖齐全并说明理由）也进关键库
+      // 并打手动指定标记、重算不降级；其余进抓取库。综合 ≥75 / 已回复等自动进关键库是硬规则，
+      // 显式填 scraped 也不能压住（以前入库报 scraped、列表刷新又自动升 key，战报与实际对不上）；
+      // 显式填 sent 无效——未发信不能手动进已发信库，发信状态为准。
       const explicitKey = String(requestedLibrary || "").toLowerCase() === "key";
-      const leadLibrary = channelVerdict === "competitor" && !KEY_STATUSES.has(status) ? "scraped"
-        : (KEY_STATUSES.has(status) || evaluated.composite_score >= KEY_COMPOSITE_SCORE_THRESHOLD || explicitKey) ? "key"
+      const leadLibrary = KEY_STATUSES.has(status) ? "key"
+        : channelVerdict === "competitor" ? "scraped"
+        : status === "emailed" ? "sent"
+        : (evaluated.composite_score >= KEY_COMPOSITE_SCORE_THRESHOLD || explicitKey) ? "key"
         : "scraped";
       const leadLibraryManual = leadLibrary === "key" && explicitKey && !KEY_STATUSES.has(status)
         && evaluated.composite_score < KEY_COMPOSITE_SCORE_THRESHOLD ? 1 : 0;
@@ -1158,19 +1178,25 @@ export async function onRequestPut(context) {
   }
 
   await ensureLeadLibraries(env, true);
-  // 批量升/移库：{ ids: [...], lead_library: "key" | "scraped" }
+  // 批量升/移库：{ ids: [...], lead_library: "key" | "scraped" }（已发信库由发信状态自动归属，不手动批量移）
   if (Array.isArray(body && body.ids) && body.lead_library !== undefined) {
     const lib = normalizeLeadLibrary(body.lead_library, "");
     const ids = [...new Set(body.ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 500);
     if (!ids.length) return jsonResponse({ ok: false, error: "invalid_ids" }, 400);
     try {
       const marks = ids.map(() => "?").join(",");
-      // 同行制造商不进关键线索库（已回复/高意向/成交的真实客户除外）
-      const guard = lib === "key" ? ` AND NOT (channel_verdict='competitor' AND status NOT IN ('replied','qualified','won'))` : "";
+      // 手动移动与发信状态冲突时以发信状态为准：已发未回复的留在已发信库，批量升/移不动；
+      // 同行制造商不进关键线索库（已回复/高意向/成交的真实客户除外）；已回复等真实客户不被批量移出关键库。
+      const sentGuard = ` AND NOT ((COALESCE(email_count,0) > 0 OR status = 'emailed' OR COALESCE(last_emailed_at,'') <> '') AND status NOT IN ('replied','qualified','won'))`;
+      const guard = lib === "sent"
+        ? ` AND (COALESCE(email_count,0) > 0 OR status = 'emailed' OR COALESCE(last_emailed_at,'') <> '') AND status NOT IN ('replied','qualified','won') AND channel_verdict <> 'competitor'`
+        : sentGuard
+          + (lib === "key" ? ` AND NOT (channel_verdict='competitor' AND status NOT IN ('replied','qualified','won'))` : "")
+          + (lib === "scraped" ? ` AND status NOT IN ('replied','qualified','won')` : "");
       // 手动升入打标记（综合分重算不降级）；手动移回清标记（综合≥75 的刷新后仍会自动升入）
       const res = await env.DB.prepare(`UPDATE crm_leads SET lead_library = ?, lead_library_manual = ?, updated_at = datetime('now') WHERE id IN (${marks})${guard}`).bind(lib, lib === "key" ? 1 : 0, ...ids).run();
       const updated = (res && res.meta && res.meta.changes) || 0;
-      return jsonResponse({ ok: true, updated, blockedCompetitor: lib === "key" ? ids.length - updated : 0, lead_library: lib });
+      return jsonResponse({ ok: true, updated, blocked: ids.length - updated, blockedCompetitor: lib === "key" ? ids.length - updated : 0, lead_library: lib });
     } catch (e) {
       return jsonResponse({ ok: false, error: "server_error", message: "服务器处理失败：" + String(e && e.message || e), detail: String(e && e.message || e) }, 500);
     }
@@ -1287,18 +1313,18 @@ export async function onRequestPut(context) {
         await env.DB.prepare(`UPDATE crm_leads SET lead_library='scraped' WHERE id = ? AND status NOT IN ('replied','qualified','won')`).bind(id).run();
       } catch {}
     }
-    // 自动分库：未显式指定所属库时，按综合分 ≥75 / 已发已回复保护 / 手动标记重算归属
-    if (body.lead_library === undefined) {
-      try {
-        const row = await env.DB.prepare(`SELECT * FROM crm_leads WHERE id = ?`).bind(id).first();
-        if (row) {
-          const target = resolveLeadLibrary(row);
-          if (normalizeLeadLibrary(row.lead_library, row.status) !== target) {
-            await env.DB.prepare(`UPDATE crm_leads SET lead_library=? WHERE id = ?`).bind(target, id).run();
-          }
+    // 自动分库：编辑后一律按规则重算归属。手动指定与发信状态冲突时以发信状态为准
+    // （已发未回复 → 已发信库；已回复/高意向/成交 → 关键库；未发综合≥75 → 关键库；
+    // 未发手动升入靠 lead_library_manual 标记保留）。表单每次都带 lead_library 也不能绕过。
+    try {
+      const row = await env.DB.prepare(`SELECT * FROM crm_leads WHERE id = ?`).bind(id).first();
+      if (row) {
+        const target = resolveLeadLibrary(row);
+        if (normalizeLeadLibrary(row.lead_library, row.status) !== target) {
+          await env.DB.prepare(`UPDATE crm_leads SET lead_library=? WHERE id = ?`).bind(target, id).run();
         }
-      } catch {}
-    }
+      }
+    } catch {}
     return jsonResponse({ ok: true });
   } catch (e) {
     return jsonResponse({ ok: false, error: "server_error", message: "服务器处理失败：" + String(e && e.message || e), detail: String(e && e.message || e) }, 500);
