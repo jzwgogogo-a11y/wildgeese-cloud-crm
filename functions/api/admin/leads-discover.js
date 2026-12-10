@@ -167,7 +167,7 @@ export async function onRequestPost(context) {
           lang,
           r.status === "replied" ? "replied" : "new",
           String(r.message || "").slice(0, 1000),
-          // 官网询盘是真实客户，不受综合≥75 入库门槛限制，直接进关键线索库
+          // 官网询盘是真实客户，不受价值≥80 入库门槛限制，直接进关键线索库
           "key"
         ).run();
         inserted += 1;
