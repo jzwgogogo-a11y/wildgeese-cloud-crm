@@ -22,7 +22,7 @@ function cleanupForeignText(text) {
       .replace(/\s+([,.;:!?])/g, "$1")
       .replace(/([,;])\s*([,.;:])/g, "$2")
       .replace(/[ \t]{2,}/g, " ")
-      .replace(/^[\s,;·|/-]+|[\s,;·|/-]+$/g, "")
+      .replace(/^[\s,;·|/-]+|[\s·|/-]+$/g, "")
       .trimEnd())
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
@@ -40,6 +40,7 @@ function stripCJK(text) {
 // 名称类（公司名/联系人/负责人）：剔中文后保留拉丁部分，不够成词则用 fallback。
 function safeName(value, lang, fallback = "") {
   const v = String(value || "").trim();
+  if (!v) return fallback;
   if (lang === "zh" || !hasCJK(v)) return v;
   const cleaned = stripCJK(v);
   return /[A-Za-zÀ-ɏ]{2,}/.test(cleaned) || cleaned.includes("蒋子文") ? cleaned : fallback;
@@ -82,8 +83,15 @@ function guardForeignDraft(draft, lang) {
 }
 
 function buildSignature(settings, lang = "en") {
-  const rawName = (settings && settings.sender_name) || "WILD GEESE Workwear";
-  const name = (lang === "zh" ? String(rawName).trim() : stripCJK(rawName)) || "WILD GEESE Workwear";
+  const rawName = String((settings && settings.sender_name) || "").trim();
+  // 定稿落款：蒋子文 · WILD GEESE。存量签名若是公司名/含中文公司名，一律归一到定稿；
+  // 其他员工姓名则保留「姓名 · WILD GEESE」。
+  let name;
+  if (!rawName || rawName.includes("蒋子文") || /wild\s*geese/i.test(rawName)) name = "蒋子文 · WILD GEESE";
+  else {
+    const cleaned = lang === "zh" ? rawName : stripCJK(rawName);
+    name = cleaned ? `${cleaned} · WILD GEESE` : "蒋子文 · WILD GEESE";
+  }
   const wa = (settings && settings.whatsapp) || "+86 18552709488";
   const phone = (settings && settings.phone) || "";
   const contactLine = [
@@ -91,7 +99,7 @@ function buildSignature(settings, lang = "en") {
     wa ? `WhatsApp: ${wa}` : "",
     phone && phone !== wa ? `Tel: ${phone}` : ""
   ].filter(Boolean).join(" | ");
-  return `${name} (BSCI · OEKO-TEX 100)\n${contactLine}`;
+  return `${name}\n${contactLine}`;
 }
 
 function greetingFor(lead, lang) {
@@ -145,7 +153,7 @@ const COUNTRY_NAMES = {
   pt: { Germany: "Alemanha", France: "França", Spain: "Espanha", Italy: "Itália", Netherlands: "Países Baixos", Austria: "Áustria", Switzerland: "Suíça", Poland: "Polônia", "United Kingdom": "Reino Unido", UK: "Reino Unido", "United States": "Estados Unidos", USA: "Estados Unidos", Canada: "Canadá", Australia: "Austrália" },
   ru: { Germany: "Германии", France: "Франции", Spain: "Испании", Italy: "Италии", Netherlands: "Нидерландах", Austria: "Австрии", Switzerland: "Швейцарии", Poland: "Польше", "United Kingdom": "Великобритании", UK: "Великобритании", "United States": "США", USA: "США", Canada: "Канаде", Australia: "Австралии", UAE: "ОАЭ", Qatar: "Катаре", "Saudi Arabia": "Саудовской Аравии" },
   ar: { Germany: "ألمانيا", France: "فرنسا", Spain: "إسبانيا", Italy: "إيطاليا", Netherlands: "هولندا", Austria: "النمسا", Switzerland: "سويسرا", Poland: "بولندا", "United Kingdom": "المملكة المتحدة", UK: "المملكة المتحدة", "United States": "الولايات المتحدة", USA: "الولايات المتحدة", Canada: "كندا", Australia: "أستراليا", Sweden: "السويد", Belgium: "بلجيكا", UAE: "الإمارات", Qatar: "قطر", "Saudi Arabia": "السعودية" },
-  zh: { Germany: "德国", France: "法国", Spain: "西班牙", Italy: "意大利", Netherlands: "荷兰", Austria: "奥地利", Switzerland: "瑞士", Poland: "波兰", Belgium: "比利时", Sweden: "瑞典", "United Kingdom": "英国", UK: "英国", "United States": "美国", USA: "美国", Canada: "加拿大", Australia: "澳大利亚", UAE: "阿联酋", Qatar: "卡塔尔", "Saudi Arabia": "沙特", Philippines: "菲律宾", Singapore: "新加坡", Malaysia: "马来西亚" }
+  zh: { Germany: "德国", France: "法国", Spain: "西班牙", Italy: "意大利", Netherlands: "荷兰", Austria: "奥地利", Switzerland: "瑞士", Poland: "波兰", Belgium: "比利时", Sweden: "瑞典", "United Kingdom": "英国", UK: "英国", "United States": "美国", USA: "美国", Canada: "加拿大", Australia: "澳大利亚", UAE: "阿联酋", Qatar: "卡塔尔", "Saudi Arabia": "沙特", Philippines: "菲律宾", Singapore: "新加坡", Malaysia: "马来西亚", China: "中国" }
 };
 const CUSTOMER_TYPE_LABEL = {
   en: { distributor: "PPE distributor", brand: "workwear brand", enduser: "end-user procurement team", rental: "workwear rental service provider", alliance: "purchasing alliance", importer: "importer-wholesaler", ecommerce: "online workwear retailer", chain: "retail chain with own-brand workwear", generic: "protective workwear buyer" },
@@ -349,6 +357,13 @@ function placeholderValues(lead, lang, settings) {
     grade: safeName(lead.quality_grade, lang, ""),
     next_action: safeDescriptive(lead.next_action, lang, ""),
     greeting: greetingFor(lead, lang),
+    first_name: firstNameOf(lead, lang),
+    short_product: shortProduct(lead, lang),
+    opening_line: openingLine(lead, lang),
+    observation: observationLine(lead, lang),
+    factory_intro: (INTRO_COPY[lang] || INTRO_COPY.en).factory,
+    quote_cta: (INTRO_COPY[lang] || INTRO_COPY.en).cta,
+    closing_line: (INTRO_COPY[lang] || INTRO_COPY.en).closing,
     warm_greeting: warmGreeting(lead, lang),
     personalized_intro: personalizedIntro(lead, lang),
     sender_name: lang === "zh" ? String((settings && settings.sender_name) || "").trim() : stripCJK((settings && settings.sender_name) || ""),
@@ -362,6 +377,8 @@ function fillTemplate(text, values) {
     return v == null ? "" : String(v);
   });
   return filled
+    .replace(/^[,，、]\s*/, "")
+    .replace(/^[a-z]/, (c) => c.toUpperCase())
     .split("\n")
     .map((line) => line.replace(/[ \t]{2,}/g, " ").replace(/\s+([,.;:，。；：])/g, "$1").trimEnd())
     .filter((line, i, arr) => line.trim() !== "" || (arr[i - 1] && arr[i - 1].trim() !== ""))
@@ -398,8 +415,7 @@ const WARM_GREETINGS = {
   zh: { holiday: "临近节日，祝您和团队节日愉快，年末顺顺利利。", fri: "希望您这一周一切顺利，提前祝周末愉快。", weekend: "祝您周末愉快，好好休息。", mon: "希望您新的一周有个顺利的开始。", newyear: "新年快乐，祝您和团队新的一年健康顺利。", cold: "天气转凉，注意保暖。", hot: "天气炎热，注意防暑、多喝水。", morning: "希望您今天有个顺利的开始。", afternoon: "希望您今天一切顺利。", evening: "希望您今天过得顺利。" }
 };
 
-function warmGreeting(lead, lang, now = new Date()) {
-  const dict = WARM_GREETINGS[lang] || WARM_GREETINGS.en;
+function warmGreetingKind(lead, lang, now = new Date()) {
   const country = String(lead.country || "").trim();
   const tz = COUNTRY_TIMEZONE[country] || (lang === "de" ? "Europe/Berlin" : lang === "zh" ? "Asia/Shanghai" : "Europe/London");
   let weekday = "", month = 1, day = 1, hour = 10;
@@ -411,17 +427,22 @@ function warmGreeting(lead, lang, now = new Date()) {
   const southern = /australia|new zealand|brazil/i.test(country);
   const isColdSeason = southern ? [6, 7, 8].includes(month) : [11, 12, 1, 2].includes(month);
   const isHotSeason = southern ? [12, 1, 2].includes(month) : [6, 7, 8].includes(month);
-  if (month === 12 && day >= 18 && day <= 26) return dict.holiday;
-  if (month === 1 && day <= 7) return dict.newyear;
-  if (weekday === "Fri") return dict.fri;
-  if (weekday === "Sat" || weekday === "Sun") return dict.weekend;
-  if (weekday === "Mon") return dict.mon;
-  if (month === 12) return dict.holiday;
-  if (isColdSeason) return dict.cold;
-  if (isHotSeason) return dict.hot;
-  if (hour < 12) return dict.morning;
-  if (hour < 18) return dict.afternoon;
-  return dict.evening;
+  if (month === 12 && day >= 18 && day <= 26) return "holiday";
+  if (month === 1 && day <= 7) return "newyear";
+  if (weekday === "Fri") return "fri";
+  if (weekday === "Sat" || weekday === "Sun") return "weekend";
+  if (weekday === "Mon") return "mon";
+  if (month === 12) return "holiday";
+  if (isColdSeason) return "cold";
+  if (isHotSeason) return "hot";
+  if (hour < 12) return "morning";
+  if (hour < 18) return "afternoon";
+  return "evening";
+}
+
+function warmGreeting(lead, lang, now = new Date()) {
+  const dict = WARM_GREETINGS[lang] || WARM_GREETINGS.en;
+  return dict[warmGreetingKind(lead, lang, now)] || dict.morning;
 }
 
 /**
@@ -432,7 +453,7 @@ function warmGreeting(lead, lang, now = new Date()) {
 const DRAFT_COPY = {
   en: {
     subjectIntro: (c) => `Free samples for ${c}: hi-vis, rainwear & FR workwear`,
-    subjectFollow: (c) => `A quick hello again, ${c} — free workwear samples`,
+    subjectFollow: (c) => `A quick hello again, ${c}`,
     subjectSample: (c) => `Free samples for ${c} to check in person`,
     catalog: "Our main ranges are hi-vis vests, jackets and hoodies, waterproof rainwear, flame-retardant (FR) workwear and other protective workwear — you can see the full range on our website.",
     factory: "We're WILD GEESE, a source factory in Jiangsu, China, making protective workwear since 2008. We support OEM/ODM: your logo, colours, sizing and packaging, and we can work to your customisation and certification requirements.",
@@ -445,7 +466,7 @@ const DRAFT_COPY = {
   },
   de: {
     subjectIntro: (c) => `Kostenlose Muster für ${c}: Warnschutz, Regen- & FR-Bekleidung`,
-    subjectFollow: (c) => `Ein kurzes Hallo noch einmal, ${c} – kostenlose Muster`,
+    subjectFollow: (c) => `Ein kurzes Hallo noch einmal, ${c}`,
     subjectSample: (c) => `Kostenlose Muster für ${c} zum Ansehen und Anfassen`,
     catalog: "Unsere Hauptkategorien sind Warnschutzwesten, -jacken und -hoodies, wasserdichte Regenbekleidung, flammhemmende (FR) Schutzbekleidung und weitere Arbeitsschutzbekleidung – die komplette Auswahl finden Sie auf unserer Website.",
     factory: "Wir sind WILD GEESE, eine Herstellerfabrik in Jiangsu, China, und fertigen seit 2008 Schutzbekleidung. Wir unterstützen OEM/ODM – Ihr Logo, Ihre Farben, Größen und Verpackung – und können uns nach Ihren Wünschen zur Individualisierung und zu Zertifizierungsanforderungen richten.",
@@ -458,7 +479,7 @@ const DRAFT_COPY = {
   },
   fr: {
     subjectIntro: (c) => `Échantillons gratuits pour ${c} : haute visibilité, pluie & FR`,
-    subjectFollow: (c) => `Un petit bonjour à nouveau, ${c} — échantillons gratuits`,
+    subjectFollow: (c) => `Un petit bonjour à nouveau, ${c}`,
     subjectSample: (c) => `Échantillons gratuits pour ${c}, à voir en vrai`,
     catalog: "Nos gammes principales : gilets, vestes et sweats haute visibilité, vêtements de pluie imperméables, vêtements ignifugés (FR) et autres vêtements de protection — toute la gamme est sur notre site.",
     factory: "Nous sommes WILD GEESE, une usine source dans le Jiangsu, en Chine, qui fabrique des vêtements de protection depuis 2008. Nous faisons de l'OEM/ODM : votre logo, vos couleurs, tailles et emballages, en respectant vos exigences de personnalisation et de certification.",
@@ -471,7 +492,7 @@ const DRAFT_COPY = {
   },
   es: {
     subjectIntro: (c) => `Muestras gratuitas para ${c}: alta visibilidad, lluvia y FR`,
-    subjectFollow: (c) => `Un saludo de nuevo, ${c} — muestras gratuitas`,
+    subjectFollow: (c) => `Un saludo de nuevo, ${c}`,
     subjectSample: (c) => `Muestras gratuitas para ${c}, para verlas en persona`,
     catalog: "Nuestras líneas principales son chalecos, chaquetas y sudaderas de alta visibilidad, ropa impermeable, ropa ignífuga (FR) y otra ropa de protección laboral — puede ver toda la gama en nuestra web.",
     factory: "Somos WILD GEESE, una fábrica de origen en Jiangsu, China, que produce ropa de protección desde 2008. Apoyamos OEM/ODM: su logo, colores, tallas y embalaje, y podemos adaptarnos a sus requisitos de personalización y certificación.",
@@ -484,7 +505,7 @@ const DRAFT_COPY = {
   },
   pt: {
     subjectIntro: (c) => `Amostras gratuitas para ${c}: refletivos, impermeáveis e FR`,
-    subjectFollow: (c) => `Um olá novamente, ${c} — amostras gratuitas`,
+    subjectFollow: (c) => `Um olá novamente, ${c}`,
     subjectSample: (c) => `Amostras gratuitas para ${c}, para ver de perto`,
     catalog: "Nossas linhas principais são coletes, jaquetas e moletons refletivos, vestuário impermeável, vestuário antichama (FR) e outros uniformes de proteção — a linha completa está no nosso site.",
     factory: "Somos a WILD GEESE, uma fábrica de origem em Jiangsu, na China, que produz vestuário de proteção desde 2008. Trabalhamos com OEM/ODM: seu logo, cores, tamanhos e embalagem, atendendo aos seus requisitos de personalização e certificação.",
@@ -497,7 +518,7 @@ const DRAFT_COPY = {
   },
   ru: {
     subjectIntro: (c) => `Бесплатные образцы для ${c}: сигнальная, влагозащитная и FR спецодежда`,
-    subjectFollow: (c) => `Ещё раз здравствуйте, ${c} — бесплатные образцы`,
+    subjectFollow: (c) => `Ещё раз здравствуйте, ${c}`,
     subjectSample: (c) => `Бесплатные образцы для ${c}, чтобы посмотреть вживую`,
     catalog: "Наши основные категории: сигнальные жилеты, куртки и худи, влагозащитная одежда, огнестойкая (FR) спецодежда и другая защитная одежда — весь ассортимент есть на нашем сайте.",
     factory: "Мы — WILD GEESE, фабрика-производитель в провинции Цзянсу, Китай, выпускаем защитную спецодежду с 2008 года. Работаем по OEM/ODM: ваш логотип, цвета, размеры и упаковка, можем выполнить ваши требования по кастомизации и сертификации.",
@@ -510,7 +531,7 @@ const DRAFT_COPY = {
   },
   ar: {
     subjectIntro: (c) => `عينات مجانية لـ ${c}: ملابس عاكسة ومطر ومقاومة للهب`,
-    subjectFollow: (c) => `تحية سريعة من جديد، ${c} — عينات مجانية`,
+    subjectFollow: (c) => `تحية سريعة من جديد، ${c}`,
     subjectSample: (c) => `عينات مجانية لـ ${c} لمعاينتها شخصياً`,
     catalog: "فئاتنا الرئيسية هي السترات والجاكيتات والهوديز العاكسة، وملابس المطر المقاومة للماء، والملابس المقاومة للهب (FR) وغيرها من ملابس العمل الوقائية — ويمكنكم رؤية التشكيلة كاملة على موقعنا.",
     factory: "نحن WILD GEESE، مصنع مصدر في جيانغسو بالصين، نصنع ملابس العمل الوقائية منذ عام 2008. ندعم OEM/ODM: شعاركم وألوانكم ومقاساتكم وتغليفكم، ويمكننا تلبية متطلباتكم في التخصيص والشهادات.",
@@ -523,7 +544,7 @@ const DRAFT_COPY = {
   },
   zh: {
     subjectIntro: (c) => `给 ${c} 的免费样品：反光服、防雨服与阻燃服`,
-    subjectFollow: (c) => `再跟 ${c} 打个招呼——免费样品`,
+    subjectFollow: (c) => `再跟 ${c} 打个招呼`,
     subjectSample: (c) => `给 ${c} 的免费样品，欢迎先看实物`,
     catalog: "我们官网的主要大类有高可视反光背心、反光夹克、反光连帽衫、防雨服、阻燃服等防护工装，完整品类可以在官网看到。",
     factory: "我们是 WILD GEESE，来自中国江苏的源头工厂，2008 年起做防护工装。支持 OEM/ODM，Logo、颜色、尺码、包装都可以按您的要求定制，也能满足您的定制与认证要求。",
@@ -536,6 +557,142 @@ const DRAFT_COPY = {
   }
 };
 
+// ---- 首封定稿口径（2026-12-10 用户定稿）：短、主题带名字+产品小问题、温暖问候、
+// 一句客户个性化、江苏源头工厂专业安全工作服多款式多功能防护服 OEM/ODM 定制打样、
+// 随和报价 CTA。不提免费样品、不提报价表/目录、不提标准编号。 ----
+const SHORT_PRODUCT = {
+  en: { hivis: "hi-vis workwear", rain: "rainwear", fr: "FR coveralls", workwear: "safety workwear" },
+  de: { hivis: "Warnschutzbekleidung", rain: "Regenbekleidung", fr: "FR-Schutzbekleidung", workwear: "Arbeitsschutzbekleidung" },
+  fr: { hivis: "vêtements haute visibilité", rain: "vêtements de pluie", fr: "vêtements ignifugés", workwear: "vêtements de sécurité" },
+  es: { hivis: "ropa de alta visibilidad", rain: "ropa impermeable", fr: "ropa ignífuga", workwear: "ropa de seguridad" },
+  pt: { hivis: "vestuário refletivo", rain: "vestuário impermeável", fr: "vestuário antichama", workwear: "vestuário de segurança" },
+  ru: { hivis: "сигнальная спецодежда", rain: "влагозащитная спецодежда", fr: "огнестойкая спецодежда", workwear: "защитная спецодежда" },
+  ar: { hivis: "ملابس عاكسة", rain: "ملابس مطر", fr: "ملابس مقاومة للهب", workwear: "ملابس سلامة" },
+  zh: { hivis: "反光工装", rain: "防雨服", fr: "阻燃连体服", workwear: "安全工作服" }
+};
+function shortProduct(lead, lang) {
+  const keys = leadProductKeys(lead);
+  const key = ["fr", "hivis", "rain", "workwear"].find((k) => keys.includes(k)) || "workwear";
+  return (SHORT_PRODUCT[lang] || SHORT_PRODUCT.en)[key];
+}
+function firstNameOf(lead, lang) {
+  const contact = safeName(lead.contact, lang, "");
+  if (!contact) return "";
+  return lang === "zh" ? contact : (contact.split(/\s+/).filter(Boolean)[0] || "");
+}
+// 线索表没有城市字段；从业务类型/备注里认常见城市，认不出就不提城市（不编造）。
+const KNOWN_CITIES = ["Riyadh", "Jeddah", "Dammam", "Dubai", "Abu Dhabi", "Sharjah", "Doha", "Singapore", "Kuala Lumpur", "Manila", "Cebu", "Berlin", "Munich", "Hamburg", "Frankfurt", "Cologne", "Stuttgart", "Düsseldorf", "Paris", "Madrid", "Barcelona", "Lisbon", "Porto", "Moscow", "Vienna", "Zurich", "Warsaw", "Amsterdam", "Brussels", "Stockholm", "London", "Toronto", "Sydney"];
+const CITY_ZH = { Riyadh: "利雅得", Jeddah: "吉达", Dammam: "达曼", Dubai: "迪拜", "Abu Dhabi": "阿布扎比", Sharjah: "沙迦", Doha: "多哈", Singapore: "新加坡", "Kuala Lumpur": "吉隆坡", Manila: "马尼拉", Cebu: "宿务", Berlin: "柏林", Munich: "慕尼黑", Hamburg: "汉堡", Frankfurt: "法兰克福", Cologne: "科隆", Stuttgart: "斯图加特", "Düsseldorf": "杜塞尔多夫", Paris: "巴黎", Madrid: "马德里", Barcelona: "巴塞罗那", Lisbon: "里斯本", Porto: "波尔图", Moscow: "莫斯科", Vienna: "维也纳", Zurich: "苏黎世", Warsaw: "华沙", Amsterdam: "阿姆斯特丹", Brussels: "布鲁塞尔", Stockholm: "斯德哥尔摩", London: "伦敦", Toronto: "多伦多", Sydney: "悉尼" };
+function leadCity(lead, lang) {
+  const raw = `${lead.business_type || ""} ${lead.notes || ""} ${lead.company || ""}`;
+  const hit = KNOWN_CITIES.find((c) => new RegExp(`\\b${c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(raw));
+  if (!hit) return "";
+  return lang === "zh" ? (CITY_ZH[hit] || hit) : hit;
+}
+const CITY_WARM = {
+  en: (city) => `hope the week's treating you well in ${city}.`,
+  de: (city) => `ich hoffe, Ihre Woche in ${city} läuft gut.`,
+  fr: (city) => `j'espère que votre semaine se passe bien à ${city}.`,
+  es: (city) => `espero que su semana vaya bien en ${city}.`,
+  pt: (city) => `espero que sua semana esteja indo bem em ${city}.`,
+  ru: (city) => `надеюсь, ваша неделя проходит хорошо.`,
+  ar: (city) => `أتمنى أن يسير أسبوعكم بشكل جيد.`,
+  zh: (city) => `希望你这周在${city}一切顺利。`
+};
+function openingLine(lead, lang) {
+  const first = firstNameOf(lead, lang);
+  const city = leadCity(lead, lang);
+  const kind = warmGreetingKind(lead, lang);
+  const useCity = city && !["holiday", "newyear", "weekend"].includes(kind);
+  const warm = useCity ? (CITY_WARM[lang] || CITY_WARM.en)(city) : warmGreeting(lead, lang);
+  if (lang === "zh") return first ? `${first} 你好——${warm}` : `您好——${warm}`;
+  const warmLower = warm.replace(/^(Hope|Ich|Espero|Надеюсь)\b/, (w) => w.charAt(0).toLowerCase() + w.slice(1));
+  if (lang === "en") return first ? `Hi ${first} — ${warmLower}` : `Hi there — ${warmLower}`;
+  const hello = { de: "Hallo", fr: "Bonjour", es: "Hola", pt: "Olá", ru: "Здравствуйте", ar: "مرحباً" }[lang] || "Hi";
+  return first ? `${hello} ${first}, ${warmLower}` : `${hello}, ${warmLower}`;
+}
+// 个性化一句：取客户类型开场的第一句（公司+产品线/场景），不带痛点长句。
+function observationLine(lead, lang) {
+  const full = personalizedIntro(lead, lang);
+  if (lang === "zh") {
+    const i = full.indexOf("。");
+    return i > 0 ? full.slice(0, i + 1) : full;
+  }
+  const abbrev = /\b(Co|Ltd|Inc|Corp|GmbH|LLC|S\.A|Sdn|Bhd|Pte|Mr|Mrs|Dr)$/i;
+  for (const m of full.matchAll(/\.\s/g)) {
+    const before = full.slice(0, m.index);
+    if (!abbrev.test(before.trim())) return full.slice(0, m.index + 1).trim();
+  }
+  return full;
+}
+const INTRO_COPY = {
+  en: {
+    subject: "{first_name}, quick question on {short_product}",
+    factory: "We're WILD GEESE, a source factory in Jiangsu specialising in professional safety workwear — a wide range of styles, including multifunctional protective clothing, with OEM/ODM and custom sampling supported.",
+    cta: "Whenever it suits you, feel free to send over the styles you have in mind — I'd be glad to put together a quote for you.",
+    closing: "Best,"
+  },
+  de: {
+    subject: "{first_name}, kurze Frage: {short_product}",
+    factory: "Wir sind WILD GEESE, eine Herstellerfabrik in Jiangsu, spezialisiert auf professionelle Arbeitsschutzkleidung – viele Styles, darunter multifunktionale Schutzkleidung, mit OEM/ODM und individueller Musterfertigung.",
+    cta: "Wann immer es Ihnen passt, senden Sie mir gern die Styles, die Sie im Sinn haben – ich erstelle Ihnen mit Freude ein Angebot.",
+    closing: "Beste Grüße"
+  },
+  fr: {
+    subject: "{first_name}, petite question sur {short_product}",
+    factory: "Nous sommes WILD GEESE, une usine source dans le Jiangsu, spécialisée dans les vêtements de sécurité professionnels — un large choix de modèles, dont des vêtements de protection multifonctions, avec OEM/ODM et échantillonnage sur mesure.",
+    cta: "Quand cela vous convient, envoyez-moi les modèles que vous avez en tête — je serai ravi de vous préparer un devis.",
+    closing: "Bien cordialement,"
+  },
+  es: {
+    subject: "{first_name}, una pregunta breve sobre {short_product}",
+    factory: "Somos WILD GEESE, una fábrica de origen en Jiangsu especializada en ropa de seguridad profesional: una amplia variedad de modelos, incluida ropa de protección multifuncional, con OEM/ODM y muestras personalizadas.",
+    cta: "Cuando le venga bien, envíeme los modelos que tenga en mente: con gusto le preparo una cotización.",
+    closing: "Un cordial saludo,"
+  },
+  pt: {
+    subject: "{first_name}, uma pergunta rápida sobre {short_product}",
+    factory: "Somos a WILD GEESE, uma fábrica de origem em Jiangsu especializada em vestuário de segurança profissional — ampla variedade de modelos, incluindo vestuário de proteção multifuncional, com OEM/ODM e amostras personalizadas.",
+    cta: "Quando for conveniente, envie-me os modelos que tiver em mente — terei prazer em preparar um orçamento para você.",
+    closing: "Atenciosamente,"
+  },
+  ru: {
+    subject: "{first_name}, короткий вопрос: {short_product}",
+    factory: "Мы — WILD GEESE, фабрика-производитель в Цзянсу, специализируемся на профессиональной защитной спецодежде: широкий выбор моделей, включая многофункциональную защитную одежду, OEM/ODM и изготовление образцов по вашим требованиям.",
+    cta: "Когда вам будет удобно, пришлите модели, которые вы имеете в виду, — с радостью подготовлю для вас коммерческое предложение.",
+    closing: "С уважением,"
+  },
+  ar: {
+    subject: "{first_name}، سؤال سريع عن {short_product}",
+    factory: "نحن WILD GEESE، مصنع مصدر في جيانغسو متخصص في ملابس السلامة المهنية — تشكيلة واسعة من الموديلات، بما فيها ملابس حماية متعددة الوظائف، مع دعم OEM/ODM والعينات المخصصة.",
+    cta: "في الوقت المناسب لكم، أرسلوا لي الموديلات التي تفكرون فيها — ويسعدني أن أجهز لكم عرض سعر.",
+    closing: "مع أطيب التحيات،"
+  },
+  zh: {
+    subject: "{first_name}，关于{short_product}有个小问题",
+    factory: "我们是 WILD GEESE（大雁），一家位于江苏的源头工厂，专业生产安全工作服——多款式、多功能防护服，支持 OEM/ODM，定制打样。",
+    cta: "你方便的时候，把想做的款式发给我就好——我很乐意给你报个价。",
+    closing: "此致"
+  }
+};
+// 跟进/样品场景口径与首封一致：工厂介绍用定稿句；跟进不再提免费样品，改随和报价；
+// 样品场景保留样品说法（sample1/sample2 不动）。
+for (const lang of Object.keys(DRAFT_COPY)) {
+  DRAFT_COPY[lang].factory = INTRO_COPY[lang].factory;
+  DRAFT_COPY[lang].cta = INTRO_COPY[lang].cta;
+}
+const FOLLOW2_COPY = {
+  en: "If safety workwear is on your list this season, whenever it suits you, feel free to send over the styles you have in mind — I'd be glad to put together a quote for you. And if the timing isn't right, no worries at all.",
+  de: "Falls Arbeitsschutzkleidung bei Ihnen in dieser Saison ein Thema ist: Wann immer es Ihnen passt, senden Sie mir gern die Styles, die Sie im Sinn haben – ich erstelle Ihnen mit Freude ein Angebot. Und wenn der Zeitpunkt gerade nicht passt, ist das auch völlig in Ordnung.",
+  fr: "Si les vêtements de sécurité sont au programme cette saison, quand cela vous convient, envoyez-moi les modèles que vous avez en tête — je serai ravi de vous préparer un devis. Et si ce n'est pas le bon moment, aucun souci.",
+  es: "Si la ropa de seguridad está en su lista esta temporada, cuando le venga bien, envíeme los modelos que tenga en mente: con gusto le preparo una cotización. Y si no es el momento, no hay problema.",
+  pt: "Se vestuário de segurança estiver nos seus planos nesta temporada, quando for conveniente, envie-me os modelos que tiver em mente — terei prazer em preparar um orçamento para você. E se não for o momento, sem problema.",
+  ru: "Если защитная спецодежда есть в ваших планах в этом сезоне, когда вам будет удобно, пришлите модели, которые вы имеете в виду, — с радостью подготовлю для вас коммерческое предложение. А если сейчас не время — ничего страшного.",
+  ar: "إذا كانت ملابس السلامة ضمن خططكم هذا الموسم، في الوقت المناسب لكم، أرسلوا لي الموديلات التي تفكرون فيها — ويسعدني أن أجهز لكم عرض سعر. وإذا لم يكن الوقت مناسباً فلا مشكلة أبداً.",
+  zh: "如果这个季节您正好在看安全工作服，你方便的时候把想做的款式发给我就好——我很乐意给你报个价。如果时机不合适，也完全没关系。"
+};
+for (const lang of Object.keys(DRAFT_COPY)) DRAFT_COPY[lang].follow2 = FOLLOW2_COPY[lang];
+
 function buildLocalizedDraft(lead, lang, stage = "intro", settings = null) {
   const SIGNATURE = buildSignature(settings, lang);
   const ZH_SIGNATURE = buildSignature(settings, "zh");
@@ -547,16 +704,9 @@ function buildLocalizedDraft(lead, lang, stage = "intro", settings = null) {
   const zhCopy = DRAFT_COPY.zh;
   const products = localizedProducts(lead, lang);
 
-  const zhBody = [
-    greetingFor(lead, "zh"), "",
-    warmGreeting(lead, "zh"), "",
-    personalizedIntro(lead, "zh"), "",
-    zhCopy.catalog, "",
-    zhCopy.factory, "",
-    zhCopy.cta, "",
-    zhCopy.closing, ZH_SIGNATURE
-  ].join("\n");
-  const zh = { subject: zhCopy.subjectIntro(zhCompany), body: zhBody };
+  const zhTpl = buildDefaultTemplate("zh", "intro");
+  const zhValues = placeholderValues(lead, "zh", settings);
+  const zh = { subject: fillTemplate(zhTpl.subject, zhValues), body: fillTemplate(zhTpl.body, zhValues) };
 
   if (stage === "followup") {
     return guardForeignDraft({
@@ -576,10 +726,12 @@ function buildLocalizedDraft(lead, lang, stage = "intro", settings = null) {
       zhBody: [greetingFor(lead, "zh"), "", warmGreeting(lead, "zh"), "", zhCopy.sample1(localizedProducts(lead, "zh"), zhCompany), "", zhCopy.catalog, "", zhCopy.factory, "", zhCopy.sample2, "", zhCopy.closing, ZH_SIGNATURE].join("\n")
     }, lang);
   }
+  const introTpl = buildDefaultTemplate(lang, "intro");
+  const introValues = placeholderValues(lead, lang, settings);
   return guardForeignDraft({
     lang, stage: "intro",
-    subject: copy.subjectIntro(company),
-    body: [greet, "", warm, "", personalizedIntro(lead, lang), "", copy.catalog, "", copy.factory, "", copy.cta, "", copy.closing, SIGNATURE].join("\n"),
+    subject: fillTemplate(introTpl.subject, introValues),
+    body: fillTemplate(introTpl.body, introValues),
     zhSubject: zh.subject, zhBody: zh.body
   }, lang);
 }
@@ -602,9 +754,10 @@ function buildDefaultTemplate(lang, stage = "intro") {
       body: ["{greeting}", "", "{warm_greeting}", "", copy.sample1("{products}", "{company}"), "", copy.catalog, "", copy.factory, "", copy.sample2, "", copy.closing, "{signature}"].join("\n")
     };
   }
+  const intro = INTRO_COPY[lang] || INTRO_COPY.en;
   return {
-    subject: copy.subjectIntro("{company}"),
-    body: ["{greeting}", "", "{warm_greeting}", "", "{personalized_intro}", "", copy.catalog, "", copy.factory, "", copy.cta, "", copy.closing, "{signature}"].join("\n")
+    subject: intro.subject,
+    body: ["{opening_line}", "", "{observation}", "", intro.factory, "", intro.cta, "", intro.closing, "{signature}"].join("\n")
   };
 }
 

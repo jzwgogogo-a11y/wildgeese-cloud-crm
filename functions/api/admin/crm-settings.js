@@ -2,6 +2,11 @@ import { jsonResponse } from "../_utils.js";
 import { CRM_USERS } from "../_auth.js";
 import { ensureColumns } from "../_schema.js";
 import { listSenderAccounts, saveSenderCredential, deleteSenderCredential, sendViaSmtp } from "../_smtp.js";
+// 开发信模板版本：2026-12-10 用户定稿新口径（短信/温暖问候/随和报价）后升为 2。
+// 此前保存的自定义模板没有版本标记（旧口径，如结尾要款式报价+发目录），
+// 读出时一律忽略、自动回落系统默认新模板，用户无需手动清理；
+// 之后在模板区新保存的自定义会带上当前版本，正常生效。
+export const TEMPLATE_VERSION = 2;
 const TPL_EXTRA=[["crm_user_settings","templates_json","TEXT DEFAULT '{}'"]];
 
 // 公司默认发件邮箱：开发信默认从 sales@mail 发出（info@ 仍可切换）；页面已去掉个人发信配置，
@@ -40,7 +45,16 @@ export async function getUserMailSettings(env, userId) {
         sender_name: row.sender_name || DEFAULTS.sender_name,
         whatsapp: row.whatsapp || DEFAULTS.whatsapp,
         phone: row.phone || DEFAULTS.phone,
-        templates: (() => { try { return JSON.parse(row.templates_json || "{}"); } catch { return {}; } })(),
+        templates: (() => {
+          try {
+            const raw = JSON.parse(row.templates_json || "{}");
+            const out = {};
+            for (const [k, v] of Object.entries(raw || {})) {
+              if (v && v.v === TEMPLATE_VERSION && (v.subject || v.body)) out[k] = { subject: v.subject || "", body: v.body || "", v: TEMPLATE_VERSION };
+            }
+            return out;
+          } catch { return {}; }
+        })(),
         updated_at: row.updated_at || ""
       };
     }
@@ -123,7 +137,7 @@ export async function onRequestPut(context) {
     for (const [k, v] of Object.entries(body.templates).slice(0, 30)) {
       if (!/^(intro|followup|sample)_(en|de|fr|es|pt|ru|ar|zh)$/.test(k) || !v) continue;
       const subject = String(v.subject || "").slice(0, 200), tplBody = String(v.body || "").slice(0, 8000);
-      if (subject || tplBody) templates[k] = { subject, body: tplBody };
+      if (subject || tplBody) templates[k] = { subject, body: tplBody, v: TEMPLATE_VERSION };
     }
   }
   try {

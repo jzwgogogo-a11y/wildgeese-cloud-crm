@@ -1392,7 +1392,7 @@
           <textarea class="crm-ta" id="tpl-body" rows="14" style="margin-top:4px;line-height:1.7"></textarea>
           <div style="font-size:12px;color:#6b7280;margin:10px 0 6px">想在信里自动带上客户信息？点下面的标签，就会插入到光标处：</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap" id="tpl-placeholders">
-            ${[["{company}","客户公司名"],["{greeting}","称呼（如 Hi Sascha）"],["{warm_greeting}","温暖问候（按客户时区/星期/节日自动生成）"],["{personalized_intro}","个性化开场句（按客户类型和产品自动生成）"],["{products}","客户经营的产品"],["{sender_name}","你的名字（署名）"]].map(([ph,label]) => `<button type="button" class="crm-btn" data-tpl-ph="${ph}" style="font-size:12px;padding:4px 8px">${label} ${ph}</button>`).join("")}
+            ${[["{first_name}","联系人名字"],["{short_product}","产品简称（主题用）"],["{opening_line}","称呼+温暖问候（如 Hi Sam — hope...）"],["{observation}","个性化一句（客户公司+产品线）"],["{company}","客户公司名"],["{products}","客户经营的产品"],["{sender_name}","你的名字（署名）"]].map(([ph,label]) => `<button type="button" class="crm-btn" data-tpl-ph="${ph}" style="font-size:12px;padding:4px 8px">${label} ${ph}</button>`).join("")}
           </div>
           <details style="margin-top:8px">
             <summary style="font-size:12px;color:#6b7280;cursor:pointer">更多可用信息（一般用不到，点开看）</summary>
