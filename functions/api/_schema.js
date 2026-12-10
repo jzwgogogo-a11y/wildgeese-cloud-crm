@@ -50,7 +50,7 @@ export const LEAD_EXTRA = [
   ["crm_leads", "customs_status", "TEXT DEFAULT 'unchecked'"],
   // 0015/0021: 线索分库（抓取库 scraped / 关键线索库 key / 已发信库 sent；空值由接口按发信状态自动归类）+ 关键信息完善
   ["crm_leads", "lead_library", "TEXT DEFAULT ''"],
-  // 0019: 手动指定关键线索标记（手动升入=1，综合分重算不降级；移回抓取库清零）
+  // 0019: 手动指定关键线索标记（手动升入=1，价值分重算不降级；移回抓取库清零）
   ["crm_leads", "lead_library_manual", "INTEGER DEFAULT 0"],
   ["crm_leads", "upstream_partners", "TEXT DEFAULT ''"],
   ["crm_leads", "downstream_customers", "TEXT DEFAULT ''"],
@@ -77,7 +77,12 @@ export const LEAD_EXTRA = [
   ["crm_leads", "has_own_factory", "TEXT DEFAULT 'unknown'"],
   ["crm_leads", "imports_from_china", "TEXT DEFAULT 'unknown'"],
   ["crm_leads", "pain_points", "TEXT DEFAULT ''"],
-  ["crm_leads", "breakthrough_notes", "TEXT DEFAULT ''"]
+  ["crm_leads", "breakthrough_notes", "TEXT DEFAULT ''"],
+  // 0022: 经营信号评分字段（年限/分支/电商/扩张信号；无证据中性基线不扣分）
+  ["crm_leads", "founded_year", "INTEGER DEFAULT 0"],
+  ["crm_leads", "branch_count", "INTEGER DEFAULT 0"],
+  ["crm_leads", "has_ecommerce", "TEXT DEFAULT 'unknown'"],
+  ["crm_leads", "expansion_signals", "TEXT DEFAULT ''"]
 ];
 // 0014: 博客中文标题（后台列表显示用；没有中文版文章时手动填，不影响前台）
 export const POST_EXTRA = [
