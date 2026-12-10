@@ -1937,19 +1937,24 @@
       toast("统计待发失败：" + e.message, true);
       return;
     }
-    const eligible = pending
+    // 发送范围：全部待发 / 只发关键线索（从关键线索库页签打开时默认只发关键线索）
+    let batchScope = crmState.tab === "key" ? "key" : "all";
+    const scopedPending = () => (batchScope === "key" ? pending.filter((it) => it.lead_library === "key") : pending);
+    const eligibleOf = () => scopedPending()
       .filter((it) => (it.email || "").trim() && Number(it.quality_score || 0) >= BATCH_SEND_MIN_SCORE)
       .sort((a, b) => (Number(b.priority_score || 0) - Number(a.priority_score || 0)) || (Number(b.breakthrough_score || 0) - Number(a.breakthrough_score || 0)));
-    const skipLow = pending.filter((it) => (it.email || "").trim() && Number(it.quality_score || 0) < BATCH_SEND_MIN_SCORE).length;
-    const skipNoEmail = pending.filter((it) => !(it.email || "").trim()).length;
-    const skipped = pending.length - eligible.length;
     let batchLimit = 20;
-    const selectedLeads = () => (batchLimit > 0 ? eligible.slice(0, batchLimit) : eligible);
+    const selectedLeads = () => { const el = eligibleOf(); return batchLimit > 0 ? el.slice(0, batchLimit) : el; };
 
     modalRoot.innerHTML = `
       <div class="crm-modal-bg">
         <div class="crm-modal" style="max-width:560px">
           <h3 style="margin:0 0 10px">批量发送首封开发信</h3>
+          <div style="display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:13px;color:#374151">
+            <span>发送范围</span>
+            <button type="button" class="crm-qchip ${batchScope === "all" ? "on" : ""}" data-batch-scope="all">全部待发</button>
+            <button type="button" class="crm-qchip ${batchScope === "key" ? "on" : ""}" data-batch-scope="key">只发关键线索</button>
+          </div>
           <div style="display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:13px;color:#374151">
             <span>本次发送</span>
             <button type="button" class="crm-qchip on" data-batch-limit="20">20 家</button>
@@ -1961,7 +1966,7 @@
           <div id="batch-result" style="font-size:12px;color:#374151;line-height:1.7;margin-top:6px;max-height:220px;overflow:auto"></div>
           <div style="margin-top:16px;display:flex;justify-content:flex-end;gap:8px">
             <button type="button" class="crm-btn" id="batch-cancel">取消</button>
-            <button type="button" class="crm-btn primary" id="batch-start" ${eligible.length ? "" : "disabled"}>开始发送</button>
+            <button type="button" class="crm-btn primary" id="batch-start" >开始发送</button>
           </div>
         </div>
       </div>`;
@@ -1971,11 +1976,16 @@
 
     const renderBatchSummary = () => {
       const sel = selectedLeads();
+      const scoped = scopedPending();
+      const eligible = eligibleOf();
+      const skipLow = scoped.filter((it) => (it.email || "").trim() && Number(it.quality_score || 0) < BATCH_SEND_MIN_SCORE).length;
+      const skipNoEmail = scoped.filter((it) => !(it.email || "").trim()).length;
+      const skipped = scoped.length - eligible.length;
       const remain = eligible.length - sel.length;
       const hi = sel.length ? Number(sel[0].priority_score || 0) : 0;
       const lo = sel.length ? Number(sel[sel.length - 1].priority_score || 0) : 0;
       document.getElementById("batch-summary").innerHTML =
-        `将发送 <b>${sel.length} 家</b>（按双高优先排序：价值分与突破分平均，重点攻坚排前面${sel.length ? `，最高 ${hi} 分、最低 ${lo} 分` : ""}）<br>` +
+        `发送范围：<b>${batchScope === "key" ? "只发关键线索" : "全部待发"}</b>，将发送 <b>${sel.length} 家</b>（按双高优先排序：价值分与突破分平均，重点攻坚排前面${sel.length ? `，最高 ${hi} 分、最低 ${lo} 分` : ""}）<br>` +
         (remain > 0 ? `剩余待发 ${remain} 家留待下批<br>` : "") +
         `跳过 ${skipped} 家（${BATCH_SEND_MIN_SCORE} 分以下 ${skipLow} 家、无邮箱 ${skipNoEmail} 家）<br>` +
         `发件邮箱：${BATCH_SEND_FROM}，每封按客户信息个性化生成，间隔约 2.5 秒逐封发送`;
@@ -1988,6 +1998,14 @@
         if (crmState.batchSending) return;
         batchLimit = Number(btn.dataset.batchLimit || 0);
         modalRoot.querySelectorAll("[data-batch-limit]").forEach((b) => b.classList.toggle("on", b === btn));
+        renderBatchSummary();
+      };
+    });
+    modalRoot.querySelectorAll("[data-batch-scope]").forEach((btn) => {
+      btn.onclick = () => {
+        if (crmState.batchSending) return;
+        batchScope = btn.dataset.batchScope === "key" ? "key" : "all";
+        modalRoot.querySelectorAll("[data-batch-scope]").forEach((b) => b.classList.toggle("on", b === btn));
         renderBatchSummary();
       };
     });
@@ -2039,7 +2057,8 @@
       }
 
       const unprocessed = batch.length - processed;
-      const remainNext = eligible.length - batch.length;
+      const remainNext = eligibleOf().length - batch.length;
+      const skipped = scopedPending().length - eligibleOf().length;
       crmState.batchSending = false;
       progressEl.textContent = stopped
         ? `已自动停止：连续 3 家发送失败（已处理 ${processed}/${batch.length}）`
