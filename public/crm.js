@@ -1139,7 +1139,7 @@ ${section("⑥ 评分拆解（综合 " + (lead.composite_score ?? "—") + " 分
           </div>
 
           <div class="crm-cfg-group crm-cfg-span-4">
-            <span class="crm-cfg-label">2. 净新增达标数量</span>
+            <span class="crm-cfg-label">2. 净新增数量上限（宁缺毋滥，不凑数）</span>
             <div class="crm-seg">
               ${[20, 50, 100].map((n) => `<button type="button" class="${crmState.museCountPreset === n ? "on" : ""}" data-count-preset="${n}">${n} 家</button>`).join("")}
               <button type="button" class="${crmState.museCountPreset === "custom" ? "on" : ""}" data-count-preset="custom">自定义</button>
@@ -1203,8 +1203,8 @@ ${section("⑥ 评分拆解（综合 " + (lead.composite_score ?? "—") + " 分
             <div class="crm-flow-step"><span>STEP 01</span><span>任务启动</span></div>
             <div class="crm-flow-title">锁定目标与双门槛</div>
             <div class="crm-flow-hint">${crmState.flowOpen[1] ? "点击收起 ▾" : "点击查看 ▸"}</div>
-            <div class="crm-flow-desc">市场：<b>${esc(target)}</b> · 行业：<b>${esc(industryLabel)}</b><br/>产品词：<b>${esc(productKeywords)}</b><br/>客户类型：<b>${esc(customerTypes.join(" / "))}</b><br/>归属：<b>${esc(userName)}</b><br/>必须净新增 <b>${count} 家</b>且单条价值 <b>≥ ${minScore} 分</b></div>
-            <div class="crm-flow-badges"><span class="crm-flow-badge">达标才收工</span></div>
+            <div class="crm-flow-desc">市场：<b>${esc(target)}</b> · 行业：<b>${esc(industryLabel)}</b><br/>产品词：<b>${esc(productKeywords)}</b><br/>客户类型：<b>${esc(customerTypes.join(" / "))}</b><br/>归属：<b>${esc(userName)}</b><br/>最多净新增 <b>${count} 家</b>（上限不是配额，宁缺毋滥、不凑数；达不到如实汇报缺口）且单条价值 <b>≥ ${minScore} 分</b></div>
+            <div class="crm-flow-badges"><span class="crm-flow-badge">宁缺毋滥</span></div>
             <div class="crm-flow-arrow">→</div>
           </div>
 
@@ -1237,7 +1237,7 @@ ${section("⑥ 评分拆解（综合 " + (lead.composite_score ?? "—") + " 分
             <div class="crm-flow-step"><span>STEP 04</span><span>质检防撞</span></div>
             <div class="crm-flow-title">实时打分 & 全局去重</div>
             <div class="crm-flow-hint">${crmState.flowOpen[4] ? "点击收起 ▾" : "点击查看 ▸"}</div>
-            <div class="crm-flow-desc">云端接口实时按 80 分静态模型打分，低于 <b>${minScore} 分</b>自动剔除；全库按邮箱+主域名防撞单，未满 <b>${count} 家</b>自动补抓。</div>
+            <div class="crm-flow-desc">云端接口实时按 80 分静态模型打分，低于 <b>${minScore} 分</b>自动剔除；全库按邮箱+主域名防撞单；未满 <b>${count} 家</b>上限先深挖达标候选，确实不够就如实汇报缺口，不降标准凑数。</div>
             <div class="crm-flow-badges"><span class="crm-flow-badge">低于 ${minScore} 分淘汰</span><span class="crm-flow-badge">全库防撞单</span></div>
             <div class="crm-flow-arrow">→</div>
           </div>
