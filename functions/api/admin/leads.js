@@ -862,7 +862,7 @@ export async function onRequestGet(context) {
       users: CRM_USERS
     });
   } catch (e) {
-    return jsonResponse({ ok: false, error: "server_error", detail: String(e && e.message || e) }, 500);
+    return jsonResponse({ ok: false, error: "server_error", message: "服务器处理失败：" + String(e && e.message || e), detail: String(e && e.message || e) }, 500);
   }
 }
 
@@ -1012,7 +1012,7 @@ export async function onRequestPost(context) {
 
       const res = await env.DB.prepare(
         `INSERT INTO crm_leads (company, contact, contact_title, email, phone, whatsapp, website, country, language, business_type, product_tags, source, muse_channel, owner, status, next_follow_at, notes, estimated_amount, currency, next_action, lost_reason, company_size, employee_range, size_basis, customs_import_count_12m, customs_last_import_at, customs_source, customs_status, lead_library, upstream_partners, downstream_customers, customs_origin_countries, customs_main_suppliers, customs_volume, customs_detail, legal_representative, key_person_name, key_person_title, key_person_email, key_person_phone, key_person_source, key_person_status, key_person_note, channel_verdict, channel_basis, channel_confidence, breakthrough_score, has_own_factory, imports_from_china, pain_points, breakthrough_notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         company, contact, contactTitle, email, phone, whatsapp, website, country, language,
         businessType, evaluated.product_tags, source, museChannel, owner, status, nextFollowAt, notes, estAmount, currency, nextAction, lostReason,
@@ -1059,7 +1059,7 @@ export async function onRequestPost(context) {
       createdIds
     });
   } catch (e) {
-    return jsonResponse({ ok: false, error: "server_error", detail: String(e && e.message || e) }, 500);
+    return jsonResponse({ ok: false, error: "server_error", message: "服务器处理失败：" + String(e && e.message || e), detail: String(e && e.message || e) }, 500);
   }
 }
 
@@ -1086,7 +1086,7 @@ export async function onRequestPut(context) {
       const updated = (res && res.meta && res.meta.changes) || 0;
       return jsonResponse({ ok: true, updated, blockedCompetitor: lib === "key" ? ids.length - updated : 0, lead_library: lib });
     } catch (e) {
-      return jsonResponse({ ok: false, error: "server_error", detail: String(e && e.message || e) }, 500);
+      return jsonResponse({ ok: false, error: "server_error", message: "服务器处理失败：" + String(e && e.message || e), detail: String(e && e.message || e) }, 500);
     }
   }
   const id = Number(body && body.id);
@@ -1200,7 +1200,7 @@ export async function onRequestPut(context) {
     }
     return jsonResponse({ ok: true });
   } catch (e) {
-    return jsonResponse({ ok: false, error: "server_error", detail: String(e && e.message || e) }, 500);
+    return jsonResponse({ ok: false, error: "server_error", message: "服务器处理失败：" + String(e && e.message || e), detail: String(e && e.message || e) }, 500);
   }
 }
 
@@ -1216,6 +1216,6 @@ export async function onRequestDelete(context) {
     await env.DB.prepare(`DELETE FROM crm_email_logs WHERE lead_id = ?`).bind(id).run();
     return jsonResponse({ ok: true });
   } catch (e) {
-    return jsonResponse({ ok: false, error: "server_error", detail: String(e && e.message || e) }, 500);
+    return jsonResponse({ ok: false, error: "server_error", message: "服务器处理失败：" + String(e && e.message || e), detail: String(e && e.message || e) }, 500);
   }
 }
