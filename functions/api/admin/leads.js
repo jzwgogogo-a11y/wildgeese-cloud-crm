@@ -310,6 +310,8 @@ const fmtPts = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0
 //       明确只买本地/拒绝中国供应链才低分 6；自有工厂不封顶总分：贴牌客户不公开说贴牌、
 //       证据找不准，有工厂但外包不明按中性基线 18 不扣分；中国进口实证 25、外包/间接证据
 //       （产品线远超自有产能、多产地标注等）20；只有明确纯自产/拒绝外包才最低 2。
+//       没工厂的经销商/分销商/进口批发等纯外采客户 25（2026-12-10 晚用户定：纯外采、
+//       决策快，本就是最好突破的，与有工厂+中国实证同档，不因没工厂吃不到这档分）。
 //       品牌商有工厂不是同行，同行判定才封顶）
 //     + 决策人可达性 20（直达老板/采购负责人最高，只有泛邮箱最低）。
 // 认证与定制匹配暂时不计入（用户明确）。证据不足时按已有字段估算并标 estimated，待核实。
@@ -421,6 +423,12 @@ export function evaluateBreakthrough(row, ctx = {}) {
   else if (hasOwnFactory === "yes") {
     // 贴牌客户不公开说贴牌、证据找不准：外包不明按中性基线，不假设不外包、不扣分
     chinaPts = 18; chinaBasis = `${ownFactoryBasis}，外包情况不明（贴牌客户不公开说贴牌、证据找不准），按中性基线计分、不扣分不封顶；只有明确纯自产/拒绝外包才低分`;
+  }
+  else if (hasOwnFactory === "no" && ["distributor", "importer_wholesaler", "brand", "rental_service", "purchasing_alliance", "ecommerce_retailer", "chain_private_label"].includes(verdict)) {
+    // 没工厂的经销商/分销商/进口批发等纯外采客户（2026-12-10 晚用户定）：纯外采、
+    // 决策快，本就是最好突破的，供应链维给满档 25，与有工厂+中国实证同档；
+    // 不因没工厂、没中国进口实证就吃不到这档分。工厂情况不明/终端/疑似渠道不套用。
+    chinaPts = 25; chinaBasis = `${ownFactoryBasis}，${CHANNEL_VERDICT_LABEL[verdict]}纯外采、决策快，供应链维满档（与有工厂+中国实证同档）`;
   }
   else if (verdict === "importer_wholesaler" || Number(row.customs_import_count_12m) > 0) {
     chinaPts = 20; chinaBasis = "进口商/有进口记录，来源国待确认，大概率接受进口供应链";

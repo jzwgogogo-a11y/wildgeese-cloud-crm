@@ -1075,7 +1075,7 @@ ${section("⑥ 评分拆解（综合 " + (lead.composite_score ?? "—") + " 分
             btRows,
             row("现成痛点", esc(lead.pain_points), "暂无证据（起订量/补单/交期/品类缺口，查到写进编辑补录）"),
             row("是否从中国进口", esc(TRI_LABEL[lead.imports_from_china] || "未知（待核实）")),
-            row("是否有自有工厂", esc(lead.has_own_factory === "yes" ? "有（不封顶突破分；外包不明中性基线不扣分，明确纯自产才低分）" : lead.has_own_factory === "no" ? "无（靠外采）" : "未知（待核实）")),
+            row("是否有自有工厂", esc(lead.has_own_factory === "yes" ? "有（不封顶突破分；外包不明中性基线不扣分，明确纯自产才低分）" : lead.has_own_factory === "no" ? "无（靠外采；经销/分销/进口批发等纯外采供应链维满档 25）" : "未知（待核实）")),
             row("突破依据备注", esc(lead.breakthrough_notes), "暂无"),
             `<div style="font-size:13px;font-weight:700;color:#1e3a8a;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:6px 10px;margin:10px 0 4px">价值评分 ${lead.quality_score || 0}/100（客户值多少钱 · 静态 ${lead.static_score || 0}/80 + 互动 ${lead.engage_score || 0}/20）</div>`,
             breakdownRows || row("评分", "", "暂无")
