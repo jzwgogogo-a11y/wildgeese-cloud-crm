@@ -175,7 +175,7 @@ export function resolveLeadLibrary(row, evaluated) {
 }
 // 分库规则版本：规则变更时递增，部署后首个列表请求强制存量重算（不受 10 分钟节流影响），
 // 保证已发信存量立即转入已发信库、关键库家数立即按新口径显示。
-export const LIBRARY_RULE_VERSION = 4; // 价值分口径变更，部署后强制存量重算
+export const LIBRARY_RULE_VERSION = 5; // 价值分口径变更，部署后强制存量重算
 let lastLibraryRecalcAt = 0;
 let lastLibraryRecalcVersion = 0;
 export async function ensureLeadLibraries(env, force = false) {
