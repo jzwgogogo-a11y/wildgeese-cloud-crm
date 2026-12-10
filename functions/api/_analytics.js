@@ -1,3 +1,4 @@
+import { ensureIndexes } from "./_schema.js";
 // Zero-latency Edge Analytics & Multi-Channel Attribution (Podcast / Social / AI GEO / Search / External Links / UTM)
 // U-1127-4 & U-1127-5:
 // 1. Official AI & Search Engine Crawler Radar (GPTBot, OAI-SearchBot, PerplexityBot, ClaudeBot, Googlebot, Bingbot, etc.)
@@ -283,8 +284,9 @@ export async function recordPageviewAsync(request, env) {
     const visitorHash = await computeVisitorHash(ip, ua, day);
 
     // Rate-cap single visitor_hash per day: if already >= 60 pageviews today, treat as flood bot and skip
+    await ensureIndexes(env);
     const cntRow = await env.DB.prepare(
-      "SELECT COUNT(*) AS cnt FROM analytics_events WHERE day = ? AND visitor_hash = ? AND event_type = 'pageview'"
+      "SELECT COUNT(*) AS cnt FROM (SELECT 1 FROM analytics_events WHERE day = ? AND visitor_hash = ? AND event_type = 'pageview' LIMIT 60)"
     ).bind(day, visitorHash).first();
     if (cntRow && Number(cntRow.cnt) >= 60) {
       return;

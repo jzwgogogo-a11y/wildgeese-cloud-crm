@@ -3,6 +3,19 @@ import { SUPPORTED_LANG_SET } from "../_blog.js";
 import { aggregateBlogViews, parseBlogPath } from "../_analytics.js";
 import { ensureColumns, POST_EXTRA } from "../_schema.js";
 
+let recentEventsCache = null;
+async function loadRecentEventsCached(env) {
+  if (recentEventsCache && Date.now() - recentEventsCache.at < 600000) return recentEventsCache.rows;
+  const CAP = 50000;
+  const { results } = await env.DB.prepare(
+    `SELECT day, visitor_hash, path, utm_medium, event_type, source_name
+     FROM analytics_events ORDER BY id DESC LIMIT ?`
+  ).bind(CAP).all();
+  const rows = results || [];
+  recentEventsCache = { at: Date.now(), rows };
+  return rows;
+}
+
 function cleanSlug(s) {
   return String(s || "")
     .trim()
@@ -69,12 +82,9 @@ export async function onRequestGet(context) {
     // actions whitelisted. UV = visitor-days (hash rotates daily).
     let viewsMeta = null;
     try {
-      const CAP = 50000;
-      const { results: evRows } = await env.DB.prepare(
-        `SELECT day, visitor_hash, path, utm_medium, event_type, source_name
-         FROM analytics_events ORDER BY id DESC LIMIT ?`
-      ).bind(CAP).all();
-      const rows = evRows || [];
+      // D1 读取量优化：博客点击量要扫最近 5 万条事件，模块级缓存 10 分钟，
+      // 避免每次打开博客页都重复扫（数据新鲜度足够后台查看）。
+      const rows = await loadRecentEventsCached(env);
       const today = new Date().toISOString().slice(0, 10);
       const agg = aggregateBlogViews(rows, today);
       // Google Search Console 展现数据（seo_keywords.page 维度）：有展现 =

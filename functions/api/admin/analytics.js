@@ -1,5 +1,6 @@
 import { jsonResponse } from "../_utils.js";
 import { isScannerPath, computeExcludedVisitorDays } from "../_analytics.js";
+import { ensureIndexes } from "../_schema.js";
 
 // Single-pass in-memory analytics aggregator:
 // Reads `analytics_events` ONCE per dashboard load (~1k-5k rows instead of millions via nested subqueries),
@@ -93,12 +94,23 @@ function isHighValueTarget(ev) {
   return isProductPath(ev.path) || /^\/Contact/i.test(ev.path || "");
 }
 
+// 模块级缓存：首页每 5 分钟轮询 + 多窗口重复打开时，4 分钟内直接复用上次聚合，
+// 避免反复扫描 analytics_events（D1 读取量优化，数据新鲜度与原 5 分钟轮询一致）。
+const analyticsCache = new Map();
+const ANALYTICS_CACHE_TTL_MS = 240000;
+
 export async function onRequestGet(context) {
   const { request, env } = context;
   const url = new URL(request.url);
   const daysParam = parseInt(url.searchParams.get("days") || "30", 10);
   const days = [7, 14, 30, 90].includes(daysParam) ? daysParam : 30;
   const filterBots = url.searchParams.get("filter_bots") !== "0";
+  const cacheKey = days + "|" + (filterBots ? "1" : "0");
+  const cached = analyticsCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < ANALYTICS_CACHE_TTL_MS) {
+    return jsonResponse(cached.payload);
+  }
+  await ensureIndexes(env);
 
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
@@ -118,7 +130,7 @@ export async function onRequestGet(context) {
               channel_group, source_name, ref_host, utm_source, utm_medium, utm_campaign, event_type
        FROM analytics_events
        WHERE day >= ?
-       ORDER BY id DESC
+       ORDER BY day DESC, id DESC
        LIMIT 15000`
     ).bind(prevStartDate).all();
 
@@ -126,22 +138,22 @@ export async function onRequestGet(context) {
     const inqTotals = await env.DB.prepare(
       `SELECT
          COUNT(*) AS total,
-         SUM(CASE WHEN substr(created_at, 1, 10) >= ? THEN 1 ELSE 0 END) AS period_count,
-         SUM(CASE WHEN substr(created_at, 1, 10) >= ? AND substr(created_at, 1, 10) < ? THEN 1 ELSE 0 END) AS prev_count
+         SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS period_count,
+         SUM(CASE WHEN created_at >= ? AND created_at < ? THEN 1 ELSE 0 END) AS prev_count
        FROM inquiries`
     ).bind(startDate, prevStartDate, startDate).first();
 
     const subTotals = await env.DB.prepare(
       `SELECT
          COUNT(*) AS total,
-         SUM(CASE WHEN substr(created_at, 1, 10) >= ? THEN 1 ELSE 0 END) AS period_count
+         SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS period_count
        FROM subscribers`
     ).bind(startDate).first();
 
     const { results: dailyInqRows } = await env.DB.prepare(
       `SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS cnt
        FROM inquiries
-       WHERE substr(created_at, 1, 10) >= ?
+       WHERE created_at >= ?
        GROUP BY day`
     ).bind(startDate).all();
 
@@ -545,7 +557,7 @@ export async function onRequestGet(context) {
     const hotOnlyCount = allScoredVisitors.filter(v => v.intent_tier === "hot").length;
     const totalMicroActions = microActionsSummary.reduce((acc, x) => acc + x.total_clicks, 0);
 
-    return jsonResponse({
+    const payload = {
       ok: true,
       days,
       filter_bots: filterBots,
@@ -602,7 +614,9 @@ export async function onRequestGet(context) {
         step4_conversions: Number(inqTotals?.period_count || 0) + funnelDirectContactSet.size
       },
       content_roi: contentRoi
-    });
+    };
+    analyticsCache.set(cacheKey, { at: Date.now(), payload });
+    return jsonResponse(payload);
   } catch (e) {
     return jsonResponse({ ok: false, error: "server_error", message: String(e.message || e) }, 500);
   }

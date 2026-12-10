@@ -161,8 +161,15 @@ export function resolveLeadLibrary(row, evaluated) {
     || String(row.muse_channel || "") === "inquiry";
   return current === "key" && protectedKey ? "key" : "scraped";
 }
-export async function ensureLeadLibraries(env) {
+let lastLibraryRecalcAt = 0;
+export async function ensureLeadLibraries(env, force = false) {
   await ensureColumns(env, LEAD_EXTRA);
+  // D1 读取量优化：存量分库重算要全表读一遍，列表刷新不必每次都跑。
+  // 每 isolate 最多 10 分钟跑一次（冷启动首跑，部署新阈值后立即生效）；
+  // 导入/编辑走 force 立即重算，保证刚改的数据马上归位。
+  const nowMs = Date.now();
+  if (!force && nowMs - lastLibraryRecalcAt < 600000) return;
+  lastLibraryRecalcAt = nowMs;
   try {
     const { results } = await env.DB.prepare(
       `SELECT id, company, contact, contact_title, email, phone, whatsapp, website, country, business_type, product_tags, source, muse_channel, status, quality_grade, company_size, employee_range, customs_import_count_12m, customs_status, lead_library, lead_library_manual, upstream_partners, downstream_customers, legal_representative, key_person_name, key_person_title, key_person_email, key_person_phone, key_person_source, key_person_status, channel_verdict, channel_basis, channel_confidence, has_own_factory, imports_from_china, pain_points, breakthrough_notes, email_count, last_emailed_at, notes FROM crm_leads`
@@ -708,10 +715,14 @@ export async function onRequestGet(context) {
   sql += ` ORDER BY id DESC LIMIT ${limit} OFFSET ${offset}`;
 
   try {
-    let totalFiltered = null;
-    try { const c = binds.length ? await env.DB.prepare(countSql).bind(...binds).first() : await env.DB.prepare(countSql).first(); totalFiltered = Number(c && c.n || 0); } catch {}
     const stmt = env.DB.prepare(sql);
     const { results } = binds.length ? await stmt.bind(...binds).all() : await stmt.all();
+    let totalFiltered = null;
+    if (offset === 0 && (results || []).length < limit) {
+      totalFiltered = (results || []).length;
+    } else {
+      try { const c = binds.length ? await env.DB.prepare(countSql).bind(...binds).first() : await env.DB.prepare(countSql).first(); totalFiltered = Number(c && c.n || 0); } catch {}
+    }
     const trackMap = await leadTrackingMap(env, (results || []).map((r) => r.id));
     let items = (results || []).map((r) => evaluateLeadQuality({ ...r, email_tracking: trackMap.get(r.id) || {} }));
 
@@ -787,14 +798,27 @@ export async function onRequestGet(context) {
       });
     }
 
-    const allRes = await env.DB.prepare(
-      `SELECT id, status, country, next_follow_at, email, contact, contact_title, phone, whatsapp, business_type, product_tags, source, muse_channel, email_count, notes, website, quality_grade, company_size, employee_range, customs_import_count_12m, customs_status, lead_library, lead_library_manual, upstream_partners, downstream_customers, customs_origin_countries, customs_main_suppliers, customs_volume, customs_detail, legal_representative, key_person_name, key_person_title, key_person_email, key_person_phone, key_person_source, key_person_status, channel_verdict, channel_basis, channel_confidence, breakthrough_score, has_own_factory, imports_from_china, pain_points, breakthrough_notes FROM crm_leads`
-    ).all();
-    const allTrackMap = await leadTrackingMap(env, (allRes.results || []).map((r) => r.id));
-    const allRows = (allRes.results || []).map((r) => evaluateLeadQuality({ ...r, email_tracking: allTrackMap.get(r.id) || {} }));
+    // D1 读取量优化：无筛选且列表已拉回整表时，统计直接复用列表结果，
+    // 不再全表扫第二遍 + 第二次查追踪表。
+    const reuseAll = !binds.length && offset === 0 && (results || []).length < limit
+      && !quality && !channel && !corpEmailOnly && !directEmailOnly && !hasContactOnly
+      && !privateLabelOnly && !verdictFilter && !excludeCompetitor && !openedNoReplyOnly && !dueOnly;
+    let allRawRows;
+    let allRows;
+    if (reuseAll) {
+      allRawRows = results || [];
+      allRows = items;
+    } else {
+      const allRes = await env.DB.prepare(
+        `SELECT id, status, country, next_follow_at, email, contact, contact_title, phone, whatsapp, business_type, product_tags, source, muse_channel, email_count, notes, website, quality_grade, company_size, employee_range, customs_import_count_12m, customs_status, lead_library, lead_library_manual, upstream_partners, downstream_customers, customs_origin_countries, customs_main_suppliers, customs_volume, customs_detail, legal_representative, key_person_name, key_person_title, key_person_email, key_person_phone, key_person_source, key_person_status, channel_verdict, channel_basis, channel_confidence, breakthrough_score, has_own_factory, imports_from_china, pain_points, breakthrough_notes, estimated_amount, currency FROM crm_leads`
+      ).all();
+      allRawRows = allRes.results || [];
+      const allTrackMap = await leadTrackingMap(env, allRawRows.map((r) => r.id));
+      allRows = allRawRows.map((r) => evaluateLeadQuality({ ...r, email_tracking: allTrackMap.get(r.id) || {} }));
+    }
     // 存量回算：突破分落库（与现算不一致才更新，首次打开列表自动补齐 102 家存量）
     try {
-      const storedById = new Map((allRes.results || []).map((r) => [r.id, Number(r.breakthrough_score)]));
+      const storedById = new Map(allRawRows.map((r) => [r.id, Number(r.breakthrough_score)]));
       for (const r of allRows) {
         if (storedById.get(r.id) !== r.breakthrough_score) {
           await env.DB.prepare(`UPDATE crm_leads SET breakthrough_score = ? WHERE id = ?`).bind(r.breakthrough_score, r.id).run();
@@ -857,24 +881,28 @@ export async function onRequestGet(context) {
       });
     } catch {}
 
-    // #7 高意向管道金额（按币种）+ #8 渠道效果 + #15 场景回复率：SQL 聚合
+    // #7 高意向管道金额（按币种）+ #8 渠道效果：由已拉回的 allRows 内存聚合，
+    // 不再各扫一遍 crm_leads（D1 读取量优化）；#15 场景回复率仍 SQL 聚合。
     let pipeline = [], channelEffectiveness = [], templateStats = [];
     try {
-      const pr = await env.DB.prepare(`SELECT COALESCE(NULLIF(currency,''),'USD') AS currency, COUNT(*) AS n, COALESCE(SUM(estimated_amount),0) AS amount FROM crm_leads WHERE status='qualified' GROUP BY currency`).all();
-      pipeline = pr.results || [];
-    } catch {}
-    try {
-      const cr = await env.DB.prepare(`SELECT muse_channel, source, status, COUNT(*) AS n, SUM(CASE WHEN email_count>0 THEN 1 ELSE 0 END) AS emailed FROM crm_leads GROUP BY muse_channel, source, status`).all();
-      const map = {};
-      for (const r of cr.results || []) {
+      const pipeMap = {};
+      const chanMap = {};
+      for (const r of allRows) {
+        if (r.status === "qualified") {
+          const cur = String(r.currency || "").trim() || "USD";
+          const m = pipeMap[cur] = pipeMap[cur] || { currency: cur, n: 0, amount: 0 };
+          m.n += 1; m.amount += Number(r.estimated_amount || 0);
+        }
         const ch = normalizeChannel(r.muse_channel, r.source) || "manual";
-        const m = map[ch] = map[ch] || { channel: ch, total: 0, emailed: 0, replied: 0, qualified: 0, won: 0 };
-        m.total += r.n; m.emailed += Number(r.emailed || 0);
-        if (["replied","qualified","won"].includes(r.status)) m.replied += r.n;
-        if (r.status === "qualified") m.qualified += r.n;
-        if (r.status === "won") m.won += r.n;
+        const m = chanMap[ch] = chanMap[ch] || { channel: ch, total: 0, emailed: 0, replied: 0, qualified: 0, won: 0 };
+        m.total += 1;
+        if (Number(r.email_count) > 0) m.emailed += 1;
+        if (["replied","qualified","won"].includes(r.status)) m.replied += 1;
+        if (r.status === "qualified") m.qualified += 1;
+        if (r.status === "won") m.won += 1;
       }
-      channelEffectiveness = Object.values(map).sort((a,b)=>b.total-a.total).map(m=>({...m,
+      pipeline = Object.values(pipeMap);
+      channelEffectiveness = Object.values(chanMap).sort((a,b)=>b.total-a.total).map(m=>({...m,
         replyRate: m.emailed ? Math.round(m.replied/m.emailed*100) : 0,
         qualifiedRate: m.total ? Math.round(m.qualified/m.total*100) : 0,
         wonRate: m.total ? Math.round(m.won/m.total*100) : 0 }));
@@ -916,7 +944,7 @@ export async function onRequestPost(context) {
     return jsonResponse({ ok: false, error: "invalid_batch_size" }, 400);
   }
 
-  await ensureLeadLibraries(env);
+  await ensureLeadLibraries(env, true);
   const currentUser = (context.data && context.data.user) || CRM_USERS[0];
   const defaultSource = cleanStr(body && body.source, 60) || "manual";
   const defaultOwner = body && body.owner ? resolveCrmUser(body.owner).name : currentUser.name;
@@ -1124,7 +1152,7 @@ export async function onRequestPut(context) {
     return jsonResponse({ ok: false, error: "invalid_json" }, 400);
   }
 
-  await ensureLeadLibraries(env);
+  await ensureLeadLibraries(env, true);
   // 批量升/移库：{ ids: [...], lead_library: "key" | "scraped" }
   if (Array.isArray(body && body.ids) && body.lead_library !== undefined) {
     const lib = normalizeLeadLibrary(body.lead_library, "");

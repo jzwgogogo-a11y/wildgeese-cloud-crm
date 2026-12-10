@@ -8,6 +8,32 @@ export async function ensureColumns(env, specs) {
     try { await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`).run(); } catch {}
     done.add(key);
   }
+  await ensureIndexes(env);
+}
+// 常用查询索引（2026-12-10 D1 读取量优化）：analytics_events 此前无索引，
+// 访客统计/单访客限频/SEO 查询每次全表扫描，是免费额度 500 万行/日的主要消耗。
+// 每 isolate 只建一次（IF NOT EXISTS），与 migrations/0020 保持一致供留档。
+const INDEX_DDL = [
+  "CREATE INDEX IF NOT EXISTS idx_analytics_day_visitor ON analytics_events(day, visitor_hash, event_type)",
+  "CREATE INDEX IF NOT EXISTS idx_analytics_day_channel ON analytics_events(day, channel_group)",
+  "CREATE INDEX IF NOT EXISTS idx_analytics_day_id ON analytics_events(day, id)",
+  "CREATE INDEX IF NOT EXISTS idx_crm_leads_library_status ON crm_leads(lead_library, status)",
+  "CREATE INDEX IF NOT EXISTS idx_crm_leads_lower_email ON crm_leads(lower(email))",
+  "CREATE INDEX IF NOT EXISTS idx_inquiries_created ON inquiries(created_at)",
+  "CREATE INDEX IF NOT EXISTS idx_subscribers_created ON subscribers(created_at)",
+  "CREATE INDEX IF NOT EXISTS idx_seo_daily_day ON seo_daily(day)",
+  "CREATE INDEX IF NOT EXISTS idx_seo_keywords_day ON seo_keywords(day)",
+  "CREATE INDEX IF NOT EXISTS idx_seo_keywords_page ON seo_keywords(page)",
+  "CREATE INDEX IF NOT EXISTS idx_posts_slug_lang ON posts(slug, lang)",
+  "CREATE INDEX IF NOT EXISTS idx_rate_limits_ip_created ON rate_limits(ip, created_at)"
+];
+let indexesDone = false;
+export async function ensureIndexes(env) {
+  if (indexesDone) return;
+  indexesDone = true;
+  for (const ddl of INDEX_DDL) {
+    try { await env.DB.prepare(ddl).run(); } catch {}
+  }
 }
 export const LEAD_EXTRA = [
   ["crm_leads", "estimated_amount", "REAL DEFAULT 0"],
