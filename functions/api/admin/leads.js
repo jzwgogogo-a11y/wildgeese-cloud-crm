@@ -67,12 +67,12 @@ export function normalizeCustomsCount(val, status) {
 }
 
 // 线索分库：scraped=抓取库（搜客抓取总库）/ key=关键线索库
-// 自动升级规则（页面同步说明，用户 2026-12-10 定）：综合分 ≥72 分自动流入关键线索库
+// 自动升级规则（页面同步说明，用户 2026-12-10 定）：综合分 ≥75 分自动流入关键线索库
 // （综合分 = 价值分×60% + 突破分×40%，价值分含动态互动加分，冷线索即静态分；
 //  不再设信息完整度门槛）；已回复/高意向/已成交也自动进关键线索库；
-// 其余先进抓取库，手动可升/可移回（综合 ≥72 手动移回后，下次列表刷新/编辑会再次自动升入；
+// 其余先进抓取库，手动可升/可移回（综合 ≥75 手动移回后，下次列表刷新/编辑会再次自动升入；
 // 手动升入的打 lead_library_manual 标记，综合分重算时不降级）。
-export const KEY_COMPOSITE_SCORE_THRESHOLD = 72;
+export const KEY_COMPOSITE_SCORE_THRESHOLD = 75;
 export const KEY_STATUSES = new Set(["replied", "qualified", "won"]);
 export function normalizeLeadLibrary(val, status) {
   const s = String(val || "").trim().toLowerCase();
@@ -141,7 +141,7 @@ export function leadCompleteness(row) {
     missing: checks.filter(([, ok]) => !ok).map(([label]) => label)
   };
 }
-// 存量归属重算（列表/编辑/导入前都会跑）：按综合分 ≥72 重新分库——
+// 存量归属重算（列表/编辑/导入前都会跑）：按综合分 ≥75 重新分库——
 // 达标进关键库、未达标回抓取库；但已发信/已回复/高意向/已成交、手动指定关键
 // （lead_library_manual=1）、官网询盘转入的不降级，避免已跟进客户被移走；
 // 同行制造商不进关键库（已回复/高意向/成交的真实客户除外，即使已发信也移回）。
@@ -193,7 +193,7 @@ function inferTags(row) {
  * 旧版只有 4 个粗维度、二值给分（核心品 +12 / 决策人 +20 / 电话 +7…），
  * 分数必然扎堆在 66/70/76 几个固定组合上。新版拆成 6 个维度、20+ 个小项，
  * 多档位 + 半分粒度，总分自然拉开；口径不变：静态画像封顶 80 + 动态互动 20，
- * 65 分入库门槛（价值分口径）、85 分 S 级不变；进关键线索库改为综合分 ≥72（2026-12-10 用户定）。
+ * 65 分入库门槛（价值分口径）、85 分 S 级不变；进关键线索库改为综合分 ≥75（2026-12-10 用户定）。
  * 静态 80 分构成：
  *   1. 联系可达性（25）：邮箱类型分档（直达 19 / 采购 16.5 / 泛邮箱 11 / 免费 6）
  *      + 电话 4 + WhatsApp 1 + 关键负责人直联 1
@@ -204,7 +204,7 @@ function inferTags(row) {
  *   4. 渠道与品牌实力（5）：渠道判定（确定渠道分销 4.25 / 品牌商 4 / 疑似渠道 2.5 中性基线 /
  *      终端采购 2 / 同行制造商 0；未判定按业务类型文本推断身份分、2.5 基线）
  *      + 自有品牌 0.5 + 分支/仓库 0.25 + 认证 0.25。
- *      同行制造商额外封顶：静态分最高 44 分（低于 65 入库门槛，综合分也到不了 72 关键库门槛），
+ *      同行制造商额外封顶：静态分最高 44 分（低于 65 入库门槛，综合分也到不了 75 关键库门槛），
  *      搜客入库时直接剔除、不自动升关键线索库——我们自己做代工贴牌，不搜同行。
  *   5. 规模与海关（5）：员工数连续分档（2.5 封顶，未知 2.25 待核基线）
  *      + 海关进口频次连续分档（2.5 封顶，该国不公开 2.25 / 未查 2 / 已查无 1.6）
@@ -550,7 +550,7 @@ export function evaluateLeadQuality(row) {
 
   const breakthrough = evaluateBreakthrough(row, { email, isDirectEmail, isProcurementEmail, isGenericEmail, titleTier });
   // 综合分（2026-12-10 用户定）：价值分×60% + 突破分×40%，后端统一计算、前端只显示；
-  // 综合分 ≥72 为进关键线索库标准（resolveLeadLibrary 执行）。
+  // 综合分 ≥75 为进关键线索库标准（resolveLeadLibrary 执行）。
   const compositeScore = Math.round((score * 0.6 + breakthrough.breakthrough_score * 0.4) * 10) / 10;
   const priorityScore = compositeScore;
   return {
@@ -1043,9 +1043,9 @@ export async function onRequestPost(context) {
         filteredCompetitor += 1;
         continue;
       }
-      // 分库归属：已回复/高意向/成交自动关键库；综合分≥72 自动流入关键线索库；
+      // 分库归属：已回复/高意向/成交自动关键库；综合分≥75 自动流入关键线索库；
       // 显式指定 key（深挖齐全并说明理由）也进关键库并打手动指定标记、重算不降级；
-      // 其余进抓取库。综合 ≥72 / 已回复等自动进关键库是硬规则，显式填 scraped 也不能压住
+      // 其余进抓取库。综合 ≥75 / 已回复等自动进关键库是硬规则，显式填 scraped 也不能压住
       // （以前入库报 scraped、列表刷新又自动升 key，战报与实际分库对不上）
       const explicitKey = String(requestedLibrary || "").toLowerCase() === "key";
       const leadLibrary = channelVerdict === "competitor" && !KEY_STATUSES.has(status) ? "scraped"
@@ -1134,7 +1134,7 @@ export async function onRequestPut(context) {
       const marks = ids.map(() => "?").join(",");
       // 同行制造商不进关键线索库（已回复/高意向/成交的真实客户除外）
       const guard = lib === "key" ? ` AND NOT (channel_verdict='competitor' AND status NOT IN ('replied','qualified','won'))` : "";
-      // 手动升入打标记（综合分重算不降级）；手动移回清标记（综合≥72 的刷新后仍会自动升入）
+      // 手动升入打标记（综合分重算不降级）；手动移回清标记（综合≥75 的刷新后仍会自动升入）
       const res = await env.DB.prepare(`UPDATE crm_leads SET lead_library = ?, lead_library_manual = ?, updated_at = datetime('now') WHERE id IN (${marks})${guard}`).bind(lib, lib === "key" ? 1 : 0, ...ids).run();
       const updated = (res && res.meta && res.meta.changes) || 0;
       return jsonResponse({ ok: true, updated, blockedCompetitor: lib === "key" ? ids.length - updated : 0, lead_library: lib });
@@ -1254,7 +1254,7 @@ export async function onRequestPut(context) {
         await env.DB.prepare(`UPDATE crm_leads SET lead_library='scraped' WHERE id = ? AND status NOT IN ('replied','qualified','won')`).bind(id).run();
       } catch {}
     }
-    // 自动分库：未显式指定所属库时，按综合分 ≥72 / 已发已回复保护 / 手动标记重算归属
+    // 自动分库：未显式指定所属库时，按综合分 ≥75 / 已发已回复保护 / 手动标记重算归属
     if (body.lead_library === undefined) {
       try {
         const row = await env.DB.prepare(`SELECT * FROM crm_leads WHERE id = ?`).bind(id).first();

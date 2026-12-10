@@ -1061,7 +1061,7 @@ ${section("⑥ 评分拆解（综合 " + (lead.composite_score ?? "—") + " 分
             `<div style="font-size:13px;font-weight:700;color:#1e3a8a;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:6px 10px;margin:10px 0 4px">价值评分 ${lead.quality_score || 0}/100（客户值多少钱 · 静态 ${lead.static_score || 0}/80 + 互动 ${lead.engage_score || 0}/20）</div>`,
             breakdownRows || row("评分", "", "暂无")
           ].join(""))}
-          <div style="font-size:12px;color:#6b7280;line-height:1.6">标「未查」的是还没核查、「暂无」的是查过或本就为空，点「编辑补录」可以补。综合分 ≥72（价值×60%+突破×40%）或已回复/高意向/已成交会自动进关键线索库；手动升入、已发信的不因重算降级。</div>
+          <div style="font-size:12px;color:#6b7280;line-height:1.6">标「未查」的是还没核查、「暂无」的是查过或本就为空，点「编辑补录」可以补。综合分 ≥75（价值×60%+突破×40%）或已回复/高意向/已成交会自动进关键线索库；手动升入、已发信的不因重算降级。</div>
         </div>
       </div>
     `;
