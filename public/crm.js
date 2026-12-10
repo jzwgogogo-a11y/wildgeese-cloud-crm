@@ -73,7 +73,7 @@
   const INDUSTRY_PRESETS = ["劳保用品", "工业制造", "建筑施工", "物流仓储", "能源化工", "市政环卫"];
   const CUSTOMER_TYPE_OPTIONS = ["劳保分销商", "品牌商", "终端采购", "重要决策人"];
   const DEFAULT_PRODUCT_KEYWORDS = "hi-vis vest, hi-vis jacket, hi-vis hoodie, hi-vis rainwear, FR workwear";
-  const DEFAULT_INDUSTRY = "劳保用品";
+  const DEFAULT_INDUSTRY = ""; // 空 = 不限行业；选了重点行业才存重点行业名（逗号分隔可多选）
 
   const LIBRARY_LABEL = { scraped: "抓取库", key: "关键线索库" };
   const KEY_PERSON_LABEL = { found: "已找到", not_found: "未找到", unchecked: "未查" };
@@ -143,8 +143,14 @@
     return String(crmState.museProductKeywords || "").trim() || DEFAULT_PRODUCT_KEYWORDS;
   }
 
+  // 行业默认不限：空或「不限行业」都表示不限；选了重点行业才返回重点行业（逗号分隔）
   function getMuseIndustry() {
-    return String(crmState.museIndustry || "").trim() || DEFAULT_INDUSTRY;
+    const v = String(crmState.museIndustry || "").trim();
+    return (v === "不限行业" || v === "不限" || v === "全部行业") ? "" : v;
+  }
+
+  function getMuseIndustries() {
+    return getMuseIndustry().split(/[,，、;；]/).map((t) => t.trim()).filter(Boolean);
   }
 
   function getMuseCustomerTypes() {
@@ -984,6 +990,8 @@
     const productKeywords = getMuseProductKeywords();
     const keywordList = productKeywords.split(/[,，]/).map((k) => k.trim().toLowerCase()).filter(Boolean);
     const industry = getMuseIndustry();
+    const industries = getMuseIndustries();
+    const industryLabel = industry ? `不限行业（重点：${industries.join("、")}）` : "不限行业";
     const customerTypes = getMuseCustomerTypes();
     const userName = crmState.currentUser.name || "蒋子文";
     // 发件邮箱选项只用公司发件邮箱（info@ 默认 / sales@mail），不再有个人发件配置
@@ -1072,10 +1080,11 @@
 
         <div class="crm-cfg-row" style="margin-top:10px">
           <div class="crm-cfg-group crm-cfg-span-4">
-            <span class="crm-cfg-label">5. 行业</span>
-            <input class="crm-in" id="muse-industry-in" value="${esc(industry)}" placeholder="例如：劳保用品 / 建筑施工" />
+            <span class="crm-cfg-label">5. 行业（不限，可选重点）</span>
+            <input class="crm-in" id="muse-industry-in" value="${esc(industry || "不限行业")}" placeholder="不限行业；想重点找某几个行业可点下面标签（可多选）" />
             <div style="display:flex;gap:4px;flex-wrap:wrap">
-              ${INDUSTRY_PRESETS.map((m) => `<button type="button" class="crm-qchip ${industry === m ? "on" : ""}" style="padding:2px 8px;font-size:11px" data-industry-preset="${esc(m)}">${esc(m)}</button>`).join("")}
+              <button type="button" class="crm-qchip ${industries.length ? "" : "on"}" style="padding:2px 8px;font-size:11px" data-industry-all="1">不限行业</button>
+              ${INDUSTRY_PRESETS.map((m) => `<button type="button" class="crm-qchip ${industries.includes(m) ? "on" : ""}" style="padding:2px 8px;font-size:11px" data-industry-preset="${esc(m)}">${esc(m)}</button>`).join("")}
             </div>
           </div>
 
@@ -1102,7 +1111,7 @@
             <div class="crm-flow-step"><span>STEP 01</span><span>任务启动</span></div>
             <div class="crm-flow-title">锁定目标与双门槛</div>
             <div class="crm-flow-hint">${crmState.flowOpen[1] ? "点击收起 ▾" : "点击查看 ▸"}</div>
-            <div class="crm-flow-desc">市场：<b>${esc(target)}</b> · 行业：<b>${esc(industry)}</b><br/>产品词：<b>${esc(productKeywords)}</b><br/>客户类型：<b>${esc(customerTypes.join(" / "))}</b><br/>归属：<b>${esc(userName)}</b><br/>必须净新增 <b>${count} 家</b>且单条价值 <b>≥ ${minScore} 分</b></div>
+            <div class="crm-flow-desc">市场：<b>${esc(target)}</b> · 行业：<b>${esc(industryLabel)}</b><br/>产品词：<b>${esc(productKeywords)}</b><br/>客户类型：<b>${esc(customerTypes.join(" / "))}</b><br/>归属：<b>${esc(userName)}</b><br/>必须净新增 <b>${count} 家</b>且单条价值 <b>≥ ${minScore} 分</b></div>
             <div class="crm-flow-badges"><span class="crm-flow-badge">达标才收工</span></div>
             <div class="crm-flow-arrow">→</div>
           </div>
@@ -1215,12 +1224,22 @@
       });
     });
     document.getElementById("muse-industry-in").addEventListener("change", (e) => {
-      crmState.museIndustry = e.target.value.trim() || DEFAULT_INDUSTRY;
+      const v = e.target.value.trim();
+      crmState.museIndustry = (v === "不限行业" || v === "不限" || v === "全部行业") ? "" : v;
       renderCrm();
+    });
+    container.querySelectorAll("[data-industry-all]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        crmState.museIndustry = "";
+        renderCrm();
+      });
     });
     container.querySelectorAll("[data-industry-preset]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        crmState.museIndustry = btn.dataset.industryPreset;
+        const m = btn.dataset.industryPreset;
+        const list = getMuseIndustries();
+        const next = list.includes(m) ? list.filter((x) => x !== m) : [...list, m];
+        crmState.museIndustry = next.join(", ");
         renderCrm();
       });
     });

@@ -13,7 +13,7 @@ const LINKEDIN_ENABLED = false;
 
 const CUSTOMER_TYPE_OPTIONS = ["劳保分销商", "品牌商", "终端采购", "重要决策人"];
 const DEFAULT_PRODUCT_KEYWORDS = "hi-vis vest, hi-vis jacket, hi-vis hoodie, hi-vis rainwear, FR workwear";
-const DEFAULT_INDUSTRY = "劳保用品";
+const DEFAULT_INDUSTRY = ""; // 空 = 不限行业
 
 function cleanText(value, maxLen, fallback) {
 const text = String(value == null? "": value).trim().slice(0, maxLen);
@@ -44,6 +44,9 @@ const decisionMakerNote = String(customerTypes).includes("重要决策人") ? `
 - 只有 info@/sales@ 等泛邮箱、且多渠道都查不到决策人的公司，优先级排在能直达决策人的公司之后；确属高潜力才保留，并在 notes 写明查过哪些来源、为什么没找到。
 - 战报里单独汇报：本批拿到重要决策人直联方式的家数占比。` : "";
 
+const industryFocus = ["不限行业", "不限", "全部行业", "all"].includes(String(industry || "").trim()) ? "" : String(industry || "").trim();
+const industryLabel = industryFocus ? `不限行业（重点行业：${industryFocus}）` : "不限行业";
+const industryNote = `\n【行业不限——只要有需求都是客户】\n- 本次搜客不限制行业：凡是需要反光服/防雨服/阻燃服等劳保服装的客户都是目标，分销商、品牌商、终端采购都不限行业——建筑、物流仓储、工业制造、能源化工、市政环卫、交通运输、农业、清洁服务、设备/工装租赁服务等都算，能用到的行业很多，不要把自己框在某个行业列表里。\n- 判断标准是产品需求匹配（在卖或在用这些产品），不是行业标签：不要因为某家公司行业不在某个列表里就排除它或给它降分；评分只看产品匹配、渠道、规模、联系人等维度，行业本身不加分也不扣分。${industryFocus ? `\n- 本次另选了重点行业「${industryFocus}」：在不限行业的基础上优先挖掘这些行业，但不排除其他行业的好客户，配额不够时其他行业照常补位。` : ""}`;
 const cExpo = Math.max(2, Math.round(count * 0.25));
 const cMaps = Math.max(1, Math.round(count * 0.15));
 const cTender = Math.max(1, Math.round(count * 0.15));
@@ -81,7 +84,7 @@ return `你是 WILD GEESE（宿迁赛德宝科技有限公司，https://wildgees
 
 - 目标市场：${targets.join("、")}${targets.length > 1 ? `（共 ${targets.length} 个市场，可多选配置）` : ""}
 - 产品关键词：${productKeywords}（挖掘与筛选时优先围绕这些产品词，多个词用逗号分隔）
-- 目标行业：${industry}
+- 目标行业：${industryLabel}（只要有产品需求都是客户，不按行业排除或降分）
 - 客户类型：${customerTypes}（只收录这些类型的买家，与线索库品类一致；其中「重要决策人」不是买家品类，而是要求优先直达采购负责人/老板/董事总经理等决策人并拿到其直联方式，见下文）
 - 达标数量（核心硬指标）：净新增并成功入库 **${count} 家**（重复跳过或低分淘汰的不计入达标数，若不够必须自动补抓！）
 - 最低线索价值门槛：**≥ ${minScore} 分**（后端按 80 分冷线索画像自动质检，低于 ${minScore} 分会被拦截不入库）
@@ -89,10 +92,10 @@ return `你是 WILD GEESE（宿迁赛德宝科技有限公司，https://wildgees
 - 首封开发信发件邮箱：${senderEmail}（发件人：${senderName}；本批线索入库后，首封开发信统一从这个邮箱发出，写开发信时使用该发件身份与签名）
 
 
-${multiMarketNote}${decisionMakerNote}
+${multiMarketNote}${decisionMakerNote}${industryNote}
 
-请不要局限于单一渠道，按以下参考配比并行挖掘的 B2B 劳保/工装买家（行业：${industry}；客户类型：${customerTypes}；产品关键词：${productKeywords}）（某途径不足时自动向其他途径补位）：
-1. google（约 ${cGoogle} 家）：Google 精准语法搜 PPE Distributor / Importer / Hi-Vis Workwear / Private Label / Arbeitsschutz 官网与 Impressum，并优先用产品关键词（${productKeywords}）与目标行业（${industry}）组合搜索。
+请不要局限于单一渠道，按以下参考配比并行挖掘的 B2B 劳保/工装买家（行业：${industryLabel}；客户类型：${customerTypes}；产品关键词：${productKeywords}）（某途径不足时自动向其他途径补位）：
+1. google（约 ${cGoogle} 家）：Google 精准语法搜 PPE Distributor / Importer / Hi-Vis Workwear / Private Label / Arbeitsschutz 官网与 Impressum，并优先用产品关键词（${productKeywords}）组合搜索${industryFocus ? `，重点行业（${industryFocus}）可作组合词优先搜、但不排除其他行业` : "，行业不限、不要只搜某一个行业"}。
 2. expo（约 ${cExpo} 家）：全球劳保展会展商与品牌商（A+A Düsseldorf、NSC Safety Congress、Intersec、Safety & Health Expo 等）。
 3. maps（约 ${cMaps} 家）：Google Maps 本地工业劳保批发商、Workwear Wholesaler、Safety Equipment Supplier。
 4. tender（约 ${cTender} 家）：政府/基建/能源/市政/世界银行防护工装招标中标商与大宗承包商。
@@ -242,7 +245,7 @@ target: cleanText(targetList.join(", "), 200, "Germany"),
 count: clampInt(body.count, 5, 300, 20),
 minScore: clampInt(body.minScore, 30, 80, 65),
 productKeywords: cleanText(body.productKeywords, 300, DEFAULT_PRODUCT_KEYWORDS),
-industry: cleanText(body.industry, 80, DEFAULT_INDUSTRY),
+industry: (() => { const v = cleanText(body.industry, 120, DEFAULT_INDUSTRY); return ["不限行业", "不限", "全部行业", "all"].includes(v) ? "" : v; })(),
 customerTypes: (customerTypes.length? customerTypes: CUSTOMER_TYPE_OPTIONS).join(" / "),
 userId: currentUser.id,
 senderEmail: senderSettings.sender_email,
