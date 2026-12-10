@@ -928,7 +928,13 @@
             <div>
               <h3 style="margin:0;font-size:17px">${esc(lead.company)}</h3>
               <div style="font-size:12px;color:#6b7280;margin-top:3px">
-                ${esc(LIBRARY_LABEL[lead.lead_library] || "抓取库")} · ${esc(st.text)} · 价值 ${lead.quality_score || 0} 分（${esc(lead.quality_grade || "B")}级） · 突破 ${lead.breakthrough_score ?? "—"} 分${lead.is_double_high ? " · <b>重点攻坚（双高）</b>" : ""}
+                ${esc(LIBRARY_LABEL[lead.lead_library] || "抓取库")} · ${esc(st.text)}
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
+                <span style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:6px 12px;font-size:13px;color:#1e3a8a">价值 <b style="font-size:20px">${lead.quality_score || 0}</b> 分（${esc(lead.quality_grade || "B")}级）</span>
+                <span style="background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:6px 12px;font-size:13px;color:#7c2d12">突破 <b style="font-size:20px">${lead.breakthrough_score ?? "—"}</b> 分</span>
+                ${lead.is_double_high ? `<span style="background:#dc2626;color:#fff;border-radius:999px;padding:5px 12px;font-size:13px;font-weight:700">重点攻坚（双高）</span>` : ""}
+                ${lead.breakthrough_estimated ? `<span style="font-size:12px;color:#b45309">突破分含估算，待核实</span>` : ""}
               </div>
               <div style="font-size:12px;margin-top:3px">信息完整度 <b>${comp.percent}%</b>${comp.missing && comp.missing.length ? ` · 还缺：<span style="color:#b45309">${esc(comp.missing.join("、"))}</span>` : " · 已齐全"}</div>
             </div>
@@ -993,15 +999,17 @@
             row("搁置/丢单原因", esc(lead.lost_reason), "无"),
             row("备注", esc(lead.notes), "暂无")
           ].join(""))}
-          ${section("⑥ 突破可能性（" + (lead.breakthrough_score ?? "—") + "/100，能不能拿下他）", [
+          ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · 突破 " + (lead.breakthrough_score ?? "—") + " 分" + (lead.is_double_high ? " · 重点攻坚" : "") + "）", [
+            `<div style="font-size:13px;font-weight:700;color:#7c2d12;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:6px 10px;margin:4px 0">突破可能性 ${lead.breakthrough_score ?? "—"}/100（能不能拿下他）</div>`,
             row("总分判定", esc(`突破 ${lead.breakthrough_score ?? "—"} 分 · 价值 ${lead.quality_score || 0} 分` + (lead.is_double_high ? " · 重点攻坚（价值与突破都 ≥70，优先发信/跟进/寄样品）" : "") + (lead.breakthrough_estimated ? " · 含估算，证据补齐后自动重算" : ""))),
             btRows,
             row("现成痛点", esc(lead.pain_points), "暂无证据（起订量/补单/交期/品类缺口，查到写进编辑补录）"),
             row("是否从中国进口", esc(TRI_LABEL[lead.imports_from_china] || "未知（待核实）")),
             row("是否有自有工厂", esc(lead.has_own_factory === "yes" ? "有（基本不外采，突破分已大幅压低）" : lead.has_own_factory === "no" ? "无（靠外采）" : "未知（待核实）")),
-            row("突破依据备注", esc(lead.breakthrough_notes), "暂无")
+            row("突破依据备注", esc(lead.breakthrough_notes), "暂无"),
+            `<div style="font-size:13px;font-weight:700;color:#1e3a8a;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:6px 10px;margin:10px 0 4px">价值评分 ${lead.quality_score || 0}/100（客户值多少钱 · 静态 ${lead.static_score || 0}/80 + 互动 ${lead.engage_score || 0}/20）</div>`,
+            breakdownRows || row("评分", "", "暂无")
           ].join(""))}
-          ${section("⑦ 价值评分拆解（静态 " + (lead.static_score || 0) + "/80 + 互动 " + (lead.engage_score || 0) + "/20）", breakdownRows || row("评分", "", "暂无"))}
           <div style="font-size:12px;color:#6b7280;line-height:1.6">标「未查」的是还没核查、「暂无」的是查过或本就为空，点「编辑补录」可以补。静态分 ≥75 或已回复/高意向/已成交会自动进关键线索库。</div>
         </div>
       </div>
