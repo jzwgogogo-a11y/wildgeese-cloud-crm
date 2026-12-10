@@ -175,7 +175,7 @@ export function resolveLeadLibrary(row, evaluated) {
 }
 // 分库规则版本：规则变更时递增，部署后首个列表请求强制存量重算（不受 10 分钟节流影响），
 // 保证已发信存量立即转入已发信库、关键库家数立即按新口径显示。
-export const LIBRARY_RULE_VERSION = 5; // 价值分口径变更，部署后强制存量重算
+export const LIBRARY_RULE_VERSION = 6; // 价值分口径变更，部署后强制存量重算
 let lastLibraryRecalcAt = 0;
 let lastLibraryRecalcVersion = 0;
 export async function ensureLeadLibraries(env, force = false) {
@@ -230,26 +230,26 @@ function inferTags(row) {
  *   不扣分；只有明确纯自产/拒绝外包才低分；有中国采购/进口/产品线远超自有产能等间接
  *   证据才加分。品牌商有工厂 ≠ 同行，同行判定才封顶。
  *   分销商/采购联盟渠道拿满分 26；经营信号含年限/分支/电商/招聘扩张/展会/社媒口碑等（见下）；海关 0。
- *   1. 联系可达性（18）：邮箱分档（直达 13 / 采购 12 / 泛邮箱 11 / 免费 5，直达与泛邮箱只差 2 分——
+ *   1. 联系可达性（18）：邮箱分档（直达 13 / 采购 12 / 泛邮箱 9 / 免费 3——
  *      欧洲/东南亚习惯用 info@，不因邮箱习惯重罚对口客户）
  *      + 电话 3 + WhatsApp 1 + 关键负责人直联 1
  *   2. 决策人明确度（10）：姓名 4 + 职级（最高档 4：老板/董事长/CEO/采购负责人/采购经理/
  *      产品负责人/供应链负责人等关键岗位同档 / 经理级 3 / 其他 2）
- *      + 法人已核实 1（未查 0.5 基线）+ 核查来源 1（未查 0.25 基线）
+ *      + 法人已核实 1（未查 0）+ 核查来源 1（未查 0、有负责人无来源 0.25）
  *   3. 产品匹配（20）：核心就是工作服——高可视/阻燃/防静电/工装/多功能/雨衣/女士/文化衫
-      任一类对口即基分 16（各类同等、不分高低、不按品类数量叠加，有一种就行），
+      任一类对口即基分 14（各类同等、不分高低、不按品类数量叠加，有一种就行），
       无工作服品类低分 6 + 标准匹配 0.5 + OEM/自有品牌贴牌 3.5
  *   4. 渠道与品牌实力（26）：渠道判定（分销商/采购联盟 26 满分 / 品牌商/进口批发 25 / 租赁/连锁自有 24 /
-      电商零售 20 / 疑似渠道 13 中性基线 / 终端采购 7 / 同行制造商 0；未判定按文本推断、13 基线）
+      电商零售 20 / 疑似渠道 10 / 终端采购 7 / 同行制造商 0；未判定按文本推断、10 基线）
  *      + 自有品牌 1 + 分支/仓库 0.5 + 认证 0.5。
  *      同行制造商额外封顶：静态分最高 55 分（到不了 80 关键库门槛），
  *      搜客入库时直接剔除、不自动升关键线索库——我们自己做代工贴牌，不搜同行。
  *   5. 规模（10）：员工数分档（小型 5–50 人最高 10、51–250 次之 9.5、251–1000 中 7.5、
- *      1000+ 低 5、<5 略低 8.5，未知待核基线 8.5）。海关字段保留展示/深挖，价值分记 0；
+ *      1000+ 低 5、<5 略低 8.5，未知待核基线 6）。海关字段保留展示/深挖，价值分记 0；
  *      突破分「中国供应链接受度」仍用 imports_from_china/海关来源国等证据（那是突破维度）。
  *   6. 经营信号（16）：11 项可查——公司年限/分支仓库覆盖/官网电商与在线询价/招聘扩张/展会参展/
       官网质量与多语言/社媒活跃/客户口碑评价/代理品牌数量/覆盖行业广度/售后物流能力展示。
-      有证据逐项加分（年限·分支各最高2、电商1.5、其余8项各1），无证据中性基线 8 不扣分，证据加分上限 8、封顶 16。
+      有证据逐项加分（年限·分支各最高2、电商1.5、其余8项各1），无证据基线 3，证据加分上限 13、封顶 16。
  * 待核基线说明：字段没补全不等于差，未查项给中性基线、已查无结果给低分、
  * 已核实好给满分——存量线索不因未补全被全打低分，补全后分数继续拉开。
  * 动态分已取消：打开/点击/回复不加分，只作展示与分库依据。
@@ -293,7 +293,7 @@ function employeePts(count, sizeLabel) {
     if (count >= 5) return 10;
     return 8.5;
   }
-  return { large: 5.5, medium: 9, small: 9.75, unknown: 8.5 }[sizeLabel]; // unknown=待核基线
+  return { large: 5.5, medium: 9, small: 9.75, unknown: 6 }[sizeLabel]; // unknown=待核基线
 }
 // 海关数据不记分（2026-12-10 晚用户定）：customs_* 字段保留展示与深挖补全，
 // 不参与价值分（各国公开程度不同，记分对海关不公开国家不公平）。
@@ -507,7 +507,7 @@ export function evaluateLeadQuality(row) {
   const hasBranch = BRANCH_RE.test(bizText);
   const hasCert = CERT_RE.test(bizText);
   const identityText = `${row.business_type || ""} ${row.notes || ""}`;
-  let identityPts = 13, identityLabel = "渠道身份待核";
+  let identityPts = 10, identityLabel = "渠道身份待核";
   if (/(textil[-\s]?service|workwear rental|berufskleidung.*(miete|leasing)|工装租赁|租赁服务商|洗涤租赁)/i.test(identityText)) { identityPts = 24; identityLabel = "工装租赁服务商"; }
   else if (/(einkaufsverbund|einkaufsgenossenschaft|buying group|purchasing alliance|采购联盟|采购合作社)/i.test(identityText)) { identityPts = 26; identityLabel = "采购联盟"; }
   else if (/(importer|进口批发商|进口商)/i.test(identityText)) { identityPts = 25; identityLabel = "进口批发商"; }
@@ -525,7 +525,7 @@ export function evaluateLeadQuality(row) {
   const isCompetitor = channelVerdict === "competitor";
   if (channelVerdict === "distributor") { identityPts = 26; identityLabel = "确定渠道分销"; }
   else if (channelVerdict === "brand") { identityPts = 25; identityLabel = "品牌商"; }
-  else if (channelVerdict === "suspected") { identityPts = 13; identityLabel = "疑似渠道（证据不全，中性基线）"; }
+  else if (channelVerdict === "suspected") { identityPts = 10; identityLabel = "疑似渠道（证据不全）"; }
   else if (channelVerdict === "end_user") { identityPts = 7; identityLabel = "终端采购"; }
   else if (channelVerdict === "rental_service") { identityPts = 24; identityLabel = "工装租赁服务商"; }
   else if (channelVerdict === "purchasing_alliance") { identityPts = 26; identityLabel = "采购联盟"; }
@@ -547,8 +547,8 @@ export function evaluateLeadQuality(row) {
   if (isBounced) { emailLabel = "邮箱退信/无效"; }
   else if (isDirectEmail) { emailPts = 13; emailLabel = "个人企业直达邮箱"; }
   else if (isProcurementEmail) { emailPts = 12; emailLabel = "采购/部门邮箱"; }
-  else if (isGenericEmail) { emailPts = 11; emailLabel = "企业泛邮箱（可补决策人，与直达只差 2 分）"; }
-  else if (email) { emailPts = 5; emailLabel = "免费邮箱"; }
+  else if (isGenericEmail) { emailPts = 9; emailLabel = "企业泛邮箱（可补决策人）"; }
+  else if (email) { emailPts = 3; emailLabel = "免费邮箱"; }
   const phonePts = hasPhone ? 3 : 0;
   const waPts = hasWhatsapp ? 1 : 0;
   const keyDirectPts = hasKeyDirect ? 1 : 0;
@@ -558,13 +558,13 @@ export function evaluateLeadQuality(row) {
   const namePts = hasName ? 4 : 0;
   const titlePts = titleTier === 2 ? 4 : titleTier === 1 ? 3 : hasTitle ? 2 : 0;
   const titleLabel = titleTier === 2 ? "老板/董事长/采购·产品·供应链关键岗位级" : titleTier === 1 ? "经理级" : hasTitle ? "其他职位" : "职位未查";
-  const legalPts = hasLegal ? 1 : keyStatus === "not_found" ? 0.25 : 0.5;
-  const sourcePts = hasKeySource ? 1 : keyStatus === "found" ? 0.5 : 0.25;
+  const legalPts = hasLegal ? 1 : 0; // 法人未查不给基线分（收紧）
+  const sourcePts = hasKeySource ? 1 : keyStatus === "found" ? 0.25 : 0;
   const decisionPts = namePts + titlePts + legalPts + sourcePts;
 
   // 3. 产品匹配 (20)：核心就是工作服——高可视/阻燃/防静电/工装/多功能等任一类对口
-  // 即基分 16，各类同等、不按品类数量叠加（有一种就行）；无工作服品类低分 6。
-  const catPts = matchedCats.length ? 16 : 6;
+  // 即基分 14，各类同等、不按品类数量叠加（有一种就行）；无工作服品类低分 6。
+  const catPts = matchedCats.length ? 14 : 6;
   const stdPts = hasStandard ? 0.5 : 0;
   const plPts = isPrivateLabel ? 3.5 : 0;
   const productPts = Math.min(20, catPts + stdPts + plPts);
@@ -584,12 +584,12 @@ export function evaluateLeadQuality(row) {
     : customsStatus === "none" ? "海关已查无记录（不记分）"
     : customsStatus === "not_public" ? "海关该国不公开（不记分）" : "海关未查（不记分）";
 
-  // 6. 经营信号 (16)（2026-12-10 晚最终版）：无证据中性基线 8 不扣分，
-  // 有证据逐项加分、证据加分上限 8、总分封顶 16。11 项：
+  // 6. 经营信号 (16)（2026-12-10 晚收紧版）：无证据基线 3，
+  // 有证据逐项加分、证据加分上限 13、总分封顶 16。11 项：
   // ①公司年限 founded_year（≥10年+2/5–9年+1.5/<5年+1）②分支/仓库覆盖 branch_count（≥3个+2/1–2个+1.5）
   // ③官网电商与在线询价 has_ecommerce=yes +1.5；其余 8 项写 expansion_signals 证据文本、逐项识别各 +1：
   // ④招聘扩张 ⑤展会参展 ⑥官网质量与多语言 ⑦社媒活跃 ⑧客户口碑/评价
-  // ⑨代理品牌数量 ⑩覆盖行业广度 ⑪售后/物流能力展示。查不到留空不扣分，不编造。
+  // ⑨代理品牌数量 ⑩覆盖行业广度 ⑪售后/物流能力展示。查不到留空只拿基线 3，不编造。
   const foundedYear = Number(row.founded_year) || 0;
   const companyAge = foundedYear >= 1900 && foundedYear <= new Date().getFullYear()
     ? new Date().getFullYear() - foundedYear : null;
@@ -612,13 +612,13 @@ export function evaluateLeadQuality(row) {
   const signalHits = /^(无|没有|未发现|none|no)$/i.test(expansionText) ? []
     : SIGNAL_ITEMS.filter(([, re]) => re.test(expansionText)).map(([label]) => label);
   const expansionPts = signalHits.length * 1;
-  const signalPts = Math.min(16, 8 + Math.min(8, agePts + branchPts + ecommercePts + expansionPts));
+  const signalPts = Math.min(16, 3 + Math.min(13, agePts + branchPts + ecommercePts + expansionPts));
   const signalDetail = [
     companyAge == null ? "年限未查" : `成立 ${foundedYear} 年（约 ${companyAge} 年）+${fmtPts(agePts)}`,
     branchCount ? `分支/仓库 ${branchCount} 个 +${fmtPts(branchPts)}` : "分支未查",
     hasEcommerce ? "官网电商/在线询价 +1.5" : "电商未查",
     signalHits.length ? `${signalHits.join("、")} 各+1（共+${fmtPts(expansionPts)}）` : "招聘/展会/官网/社媒/口碑/代理品牌/行业/售后物流未查"
-  ].join(" · ") + " · 无证据中性基线 8，不扣分，证据加分上限 8，封顶 16";
+  ].join(" · ") + " · 无证据基线 3，证据加分上限 13，封顶 16";
 
   let staticScore = roundHalf(Math.min(100,
     reachPts + decisionPts + productPts + channelPts + scalePts + signalPts + customsPts));
@@ -644,7 +644,7 @@ export function evaluateLeadQuality(row) {
     { dim: "决策人明确度", pts: decisionPts, max: 10,
       detail: `${hasName ? "有姓名 (+4)" : "缺姓名 (+0)"} · 职级：${titleLabel} (+${fmtPts(titlePts)}) · 法人${hasLegal ? "已核实" : "待核"} (+${fmtPts(legalPts)}) · 核查来源 (+${fmtPts(sourcePts)})` },
     { dim: "产品匹配", pts: productPts, max: 20,
-      detail: `${matchedCats.length ? `对口品类：${matchedCats.join("、")}（工作服任一类对口即基分16，不按品类叠加）` : "未标对口品类"} (+${fmtPts(catPts)}) · 标准匹配 ${hasStandard ? "+0.5" : "+0"} · OEM/贴牌 ${isPrivateLabel ? "+3.5" : "+0"}` },
+      detail: `${matchedCats.length ? `对口品类：${matchedCats.join("、")}（工作服任一类对口即基分14，不按品类叠加）` : "未标对口品类"} (+${fmtPts(catPts)}) · 标准匹配 ${hasStandard ? "+0.5" : "+0"} · OEM/贴牌 ${isPrivateLabel ? "+3.5" : "+0"}` },
     { dim: "渠道与品牌实力", pts: channelPts, max: 26,
       detail: `渠道判定：${CHANNEL_VERDICT_LABEL[channelVerdict]}${channelConfidence ? "（把握" + { high: "高", medium: "中", low: "低" }[channelConfidence] + "）" : ""} ${identityLabel} (+${fmtPts(identityPts)}) · 自有品牌 ${isOwnBrand ? "+1" : "+0"} · 分支/仓库 ${hasBranch ? "+0.5" : "+0"} · 认证 ${hasCert ? "+0.5" : "+0"}${isCompetitor ? " · 同行制造商静态分封顶 55，不入库/不进关键库" : ""}${row.channel_basis ? " · 依据：" + String(row.channel_basis).slice(0, 120) : ""}` },
     { dim: "规模", pts: roundHalf(scalePts), max: 10,
