@@ -1,4 +1,4 @@
-/* 大雁官网后台 · 外贸 B2B 获客线索与自动化搜客模块（纯云端 Cloudflare Pages + D1） */
+/* 赛得宝全自动获客 · 外贸 B2B 获客线索与自动化搜客模块（纯云端 Cloudflare Pages + D1） */
 (function () {
   const STATUS_LABEL = {
     new: { text: "待发信", cls: "warn" },

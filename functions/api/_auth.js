@@ -189,7 +189,7 @@ export function renderLoginPage() {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
-  <title>WILD GEESE 后台安全登录</title>
+  <title>赛得宝全自动获客 · 安全登录</title>
   <link rel="icon" href="/favicon.ico" sizes="48x48">
   <link rel="stylesheet" href="/assets/fonts.css">
   <style>
@@ -242,7 +242,7 @@ export function renderLoginPage() {
 <body>
   <div class="card">
     <div class="logo-bar">
-      <strong style="font-size:16px;letter-spacing:0.04em;">WILD GEESE</strong>
+      <strong style="font-size:16px;letter-spacing:0.04em;">赛得宝全自动获客</strong>
       <span class="badge">Admin</span>
     </div>
     <h1>管理后台登录</h1>
