@@ -27,10 +27,10 @@ test("HTML 版里退订链接不包点击追踪，官网链接照常追踪", () 
   assert.doesNotMatch(html, /u=https%3A%2F%2Fcrm/);
 });
 
-test("每日上限默认 50，可用环境变量改", () => {
-  assert.equal(g.dailyLimitOf({}), 50);
+test("每日上限默认 80，可用环境变量改", () => {
+  assert.equal(g.dailyLimitOf({}), 80);
   assert.equal(g.dailyLimitOf({ OUTREACH_DAILY_LIMIT: "25" }), 25);
-  assert.equal(g.dailyLimitOf({ OUTREACH_DAILY_LIMIT: "abc" }), 50);
+  assert.equal(g.dailyLimitOf({ OUTREACH_DAILY_LIMIT: "abc" }), 80);
 });
 
 // 极简假数据库：按 SQL 关键字返回预设结果
@@ -55,7 +55,7 @@ test("发送前检查：放行、退订、上限、重复、退信", async () =>
   assert.equal(await g.checkBeforeSend(fakeEnv(), args), null);
   assert.equal((await g.checkBeforeSend(fakeEnv({ unsub: true }), args)).error, "unsubscribed");
   assert.equal((await g.checkBeforeSend(fakeEnv(), { ...args, lead: { do_not_contact: 1 } })).error, "unsubscribed");
-  assert.equal((await g.checkBeforeSend(fakeEnv({ used: 50 }), args)).error, "daily_limit_reached");
+  assert.equal((await g.checkBeforeSend(fakeEnv({ used: 80 }), args)).error, "daily_limit_reached");
   assert.equal((await g.checkBeforeSend(fakeEnv({ recent: { id: 1, stage: "intro", created_at: "2026-12-01" } }), args)).error, "duplicate_recent");
   assert.equal(await g.checkBeforeSend(fakeEnv({ recent: { id: 1 } }), { ...args, confirmDuplicate: true }), null);
   assert.equal((await g.checkBeforeSend(fakeEnv(), { ...args, lead: { status: "bounced" } })).error, "lead_bounced");

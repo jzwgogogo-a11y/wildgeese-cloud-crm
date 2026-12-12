@@ -1,14 +1,14 @@
 // 开发信发送合规与防封号（2026-12-12 审查整改）：
 // 1. 退订：每封直发邮件带退订链接 + List-Unsubscribe / List-Unsubscribe-Post 邮件头（RFC 8058 一键退订）；
 //    退订后写 crm_unsubscribes，并把线索标记 do_not_contact=1，之后服务端拒发。
-// 2. 每日上限：每个发件地址滚动 24 小时（含「本机 Gmail 发完记台账」的）最多发 OUTREACH_DAILY_LIMIT 封（默认 50，可在 Cloudflare
+// 2. 每日上限：每个发件地址滚动 24 小时（含「本机 Gmail 发完记台账」的）最多发 OUTREACH_DAILY_LIMIT 封（默认 80，可在 Cloudflare
 //    环境变量里改）。Gmail 个人账号官方上限约 500/天，但冷开发信量一大就容易被判垃圾、封号，
-//    默认 50（2026-12-12 用户定）。
+//    默认 80（2026-12-12 用户定）。
 // 3. 防重复：同一收件地址正在发送中（2 分钟内）拒发；同一收件地址同一阶段 3 天内已发过拒发；
 //    首封（intro）该地址以前发过就拒发——单封发送界面可确认后带 confirmDuplicate 强制再发，批量不强制。
 import { ensureColumns } from "./_schema.js";
 
-export const DEFAULT_DAILY_LIMIT = 50;
+export const DEFAULT_DAILY_LIMIT = 80;
 export const DUPLICATE_STAGE_DAYS = 3;
 export const SENDING_LOCK_SECONDS = 120;
 
