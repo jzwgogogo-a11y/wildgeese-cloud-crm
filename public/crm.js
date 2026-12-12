@@ -480,7 +480,7 @@
     root.innerHTML = `
       <div class="head">
         <div>
-          <p class="date">当前登录 <b>${esc(crmState.currentUser.name)}</b><span class="crm-dot-sep">·</span><button type="button" class="crm-link" id="crm-switch-user">切换账号</button></p>
+          <p class="date">当前登录 <b>${esc(crmState.currentUser.name)}</b><span class="crm-dot-sep">·</span><button type="button" class="crm-link" id="crm-switch-user">切换账号</button><span class="crm-dot-sep">·</span><button type="button" class="crm-link" id="crm-logout-all" title="电脑丢了、cookie 可能被别人拿到时用：让这个账号在所有电脑和浏览器上的登录都失效">退出所有设备</button></p>
           <h1>获客线索</h1>
         </div>
         <div class="head-acts" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
@@ -540,6 +540,15 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "logout" })
+      }).catch(() => {});
+      window.location.reload();
+    });
+    document.getElementById("crm-logout-all").addEventListener("click", async () => {
+      if (!(await crmConfirm("让这个账号在所有电脑和浏览器上的登录都失效？之后每台设备都要重新输入密码。"))) return;
+      await fetch("/api/auth/otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "logout", all: true })
       }).catch(() => {});
       window.location.reload();
     });
