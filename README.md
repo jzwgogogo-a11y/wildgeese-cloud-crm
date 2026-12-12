@@ -17,7 +17,7 @@
 - `CHENBOHAN_PASSWORD`（必填，陈波含独立登录密码，至少 10 位强密码；账号支持 `chenbohan` / `陈波含`）
 - 可选：`SERVICE_TOKEN_ID` / `SERVICE_TOKEN_SECRET`（供 Muse 通过 `CF-Access-Client-Id` / `CF-Access-Client-Secret` 直推线索）
 - 可选：`SERPER_API_KEY`（启用 Google 云端搜客）
-- 可选：`OUTREACH_DAILY_LIMIT`（每个发件地址 24 小时最多发多少封，默认 40）
+- 可选：`OUTREACH_DAILY_LIMIT`（每个发件地址 24 小时最多发多少封，默认 50）
 - 注意：`ADMIN_AUTH_SECRET` 设好后不要轮换，Gmail 应用密码用它加密存储。
 
 ## 发布命令

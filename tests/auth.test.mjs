@@ -97,3 +97,13 @@ test("旧版三段式令牌仍然有效（升级不踢人）", async () => {
   assert.equal(r.ok, true);
   assert.equal(r.email, "jiangziwen");
 });
+
+test("保存登录：默认 30 天；不勾选则关浏览器失效", async () => {
+  const env = envOf(fakeDb());
+  const keep = await login(env, { username: "jiangziwen", password: PASS }, { ip: "3.3.3.1" });
+  const all1 = keep.headers.getSetCookie().join("\n");
+  assert.match(all1, /__Host-wg_admin_session=[^;]+;[^\n]*Max-Age=2592000/);
+  const once = await login(env, { username: "jiangziwen", password: PASS, remember: false }, { ip: "3.3.3.2" });
+  const sess = once.headers.getSetCookie().find((c) => c.startsWith("__Host-wg_admin_session="));
+  assert.ok(sess && !/Max-Age/.test(sess));
+});

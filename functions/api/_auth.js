@@ -331,6 +331,8 @@ export function renderLoginPage() {
       display: block; text-align: center; margin-top: 14px; font-size: 12px;
       color: #6d6d6d; text-decoration: underline; cursor: pointer; background: none; border: none; padding: 0;
     }
+    .remember { display: flex; align-items: center; gap: 8px; font-weight: 400; font-size: 12px; color: #6d6d6d; margin: -4px 0 14px; }
+    .remember input { width: auto; margin: 0; }
     .msg { font-size: 13px; margin-top: 12px; text-align: center; min-height: 20px; }
     .user-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
     .user-opt { margin: 0; padding: 10px 12px; border-radius: 9px; border: 1.5px solid #e2e8f0; background: #fff; color: #334155; font-size: 14px; font-weight: 600; cursor: pointer; }
@@ -347,7 +349,7 @@ export function renderLoginPage() {
       <span class="badge">Admin</span>
     </div>
     <h1>管理后台登录</h1>
-    <p>请输入您的账号与密码登录（保持 30 天有效）。</p>
+    <p>请输入您的账号与密码登录（勾选保存登录可 30 天免登录）。</p>
 
     <!-- 默认：账号密码登录 -->
     <div id="mode-pass">
@@ -355,6 +357,7 @@ export function renderLoginPage() {
       <input type="text" id="login-user" placeholder="如：jiangziwen / chenbohan 或姓名" autocomplete="username">
       <label for="login-pass">密码</label>
       <input type="password" id="login-pass" placeholder="请输入登录密码" autocomplete="current-password">
+      <label class="remember"><input type="checkbox" id="login-remember" checked> 保存登录，30 天内打开不用再输密码（点「切换账号」退出后需重新登录）</label>
       <button type="button" id="pass-login-btn">立即登录</button>
       <button type="button" class="switch-link" id="to-otp-btn">或使用管理员邮箱验证码登录</button>
     </div>
@@ -381,6 +384,9 @@ export function renderLoginPage() {
       const userEl = document.getElementById('login-user');
       const passEl = document.getElementById('login-pass');
       const passBtn = document.getElementById('pass-login-btn');
+      const rememberEl = document.getElementById('login-remember');
+      const LAST_USER_KEY = 'wg_last_login_user';
+      try { const last = localStorage.getItem(LAST_USER_KEY); if (last) userEl.value = last; } catch (e) {}
       const modePass = document.getElementById('mode-pass');
       const modeOtp = document.getElementById('mode-otp');
       const emailEl = document.getElementById('login-email');
@@ -407,10 +413,11 @@ export function renderLoginPage() {
           const r = await fetch('/api/auth/otp', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'password', username, password })
+            body: JSON.stringify({ action: 'password', username, password, remember: rememberEl.checked })
           });
           const d = await r.json();
           if (!d.ok) throw new Error(d.message || '账号或密码错误');
+          try { if (rememberEl.checked) localStorage.setItem(LAST_USER_KEY, username); else localStorage.removeItem(LAST_USER_KEY); } catch (e) {}
           setMsg('登录成功，正在进入后台...', false);
           window.location.reload();
         } catch (e) {
@@ -469,7 +476,7 @@ export function renderLoginPage() {
           const r = await fetch('/api/auth/otp', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'verify', email, code })
+            body: JSON.stringify({ action: 'verify', email, code, remember: true })
           });
           const d = await r.json();
           if (!d.ok) throw new Error(d.message || '验证码无效或已过期');
@@ -481,7 +488,7 @@ export function renderLoginPage() {
         }
       });
 
-      passEl.focus();
+      if (userEl.value) passEl.focus(); else userEl.focus();
     })();
   </script>
 </body>
@@ -590,7 +597,9 @@ async function handleOtpRequestInner(context) {
     const sessionToken = await createSessionToken(secret, picked.id);
     const trustedToken = await createTrustedDeviceToken(secret, picked.id);
     const headers = new Headers({ "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
-    headers.append("Set-Cookie", `${SESSION_COOKIE_NAME}=${sessionToken}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_TTL_SEC}`);
+    // 保存登录（默认）：cookie 保留 30 天，关浏览器再开不用重新登录；不勾选：关掉浏览器即失效
+    const keep = body.remember !== false;
+    headers.append("Set-Cookie", `${SESSION_COOKIE_NAME}=${sessionToken}; Path=/; HttpOnly; Secure; SameSite=Lax${keep ? `; Max-Age=${SESSION_TTL_SEC}` : ""}`);
     headers.append("Set-Cookie", `${TRUSTED_COOKIE_NAME}=${trustedToken}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${TRUSTED_TTL_SEC}`);
     return new Response(JSON.stringify({ ok: true, user: picked }), { status: 200, headers });
   }
