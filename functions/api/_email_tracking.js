@@ -75,6 +75,8 @@ export function buildTrackedHtml(bodyText, { origin, token }) {
     const tail = url.slice(clean.length);
     const target = safeClickTarget(clean.replace(/&amp;/g, "&"));
     if (!target) return url;
+    // 退订等自家追踪接口链接原样保留，不包一层点击追踪（退订不能算「真人点击」互动）
+    if (/\/api\/track\//.test(new URL(target).pathname)) return `<a href="${escHtml(target)}">${escHtml(clean)}</a>${tail}`;
     const href = `${base}/api/track/click?t=${token}&u=${encodeURIComponent(target)}`;
     return `<a href="${escHtml(href)}">${escHtml(clean)}</a>${tail}`;
   });

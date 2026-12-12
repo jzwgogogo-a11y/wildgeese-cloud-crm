@@ -3,10 +3,22 @@
 // - Constant-time byte-by-byte XOR comparison for HMAC signatures, OTP hashes, service tokens, and passwords.
 // - Strict OTP send rate limits (1/60s & 5/1h per email; 10/1h per IP).
 // - Cumulative hourly OTP verification failure tracking (resending OTP does NOT reset failure count; 10 failures/1h locks for 1h).
-// - Fixed password login requires >= 12 chars and non-weak password, plus per-IP rate limit (5/10m) and global failure circuit breaker (30 failures/1h across all IPs pauses password login for 1h).
+// - Fixed password login requires >= 10 chars and non-weak password, plus per-IP rate limit (5/10m) and
+//   per-ACCOUNT failure lockout (10 failures/1h locks that account's password login for 1h).
+//   2026-12-12 审查后改：以前是全站 30 次失败就暂停所有人的密码登录（任何人乱输就能把大家锁在外面）；
+//   现在只锁被猜的那个账号，输错不存在的账号不锁任何人；在本设备登录成功过的浏览器带「受信设备」cookie，
+//   账号被锁时仍可在本设备登录（仍受每 IP 限速）。
+// - Sessions can be revoked without rotating ADMIN_AUTH_SECRET (rotating it would also break the
+//   encrypted Gmail app passwords): logout revokes this session; "退出所有设备" bumps a per-user
+//   min-issued-at. Tables: crm_revoked_sessions, crm_session_state.
 // - Session cookie uses __Host-wg_admin_session (Secure; Path=/; HttpOnly; SameSite=Lax; no Domain).
 
 const SESSION_COOKIE_NAME = "__Host-wg_admin_session";
+const TRUSTED_COOKIE_NAME = "__Host-wg_trusted_device";
+const SESSION_TTL_SEC = 86400 * 30;
+const TRUSTED_TTL_SEC = 86400 * 180;
+export const PASSWORD_ACCOUNT_MAX_FAILS = 10; // 每账号每小时
+export const PASSWORD_IP_MAX_TRIES = 5;      // 每 IP 每 10 分钟
 
 export const CRM_USERS = [
   { id: "jiangziwen", name: "蒋子文", aliases: ["jiangziwen", "蒋子文", "jzw"] },
@@ -101,27 +113,116 @@ async function hmacSha256Hex(secret, message) {
   return Array.from(new Uint8Array(sig)).map(b => b.toString(16).padStart(2, "0")).join("");
 }
 
-export async function createSessionToken(secret, email) {
-  const exp = Math.floor(Date.now() / 1000) + 86400 * 30; // 30 days
-  const payload = `${email}|${exp}`;
+// 会话令牌：btoa("email|exp|iat|sig")，sig = HMAC(email|exp|iat)。
+// 旧版三段式 "email|exp|sig" 仍然认（iat 按 exp−30 天推算），升级不会把在线的人踢下线。
+export async function createSessionToken(secret, email, nowSec = Math.floor(Date.now() / 1000)) {
+  const exp = nowSec + SESSION_TTL_SEC;
+  const payload = `${email}|${exp}|${nowSec}`;
   const sig = await hmacSha256Hex(secret, payload);
   return btoa(`${payload}|${sig}`);
 }
 
-export async function verifySessionToken(secret, token) {
+// 只验签名与有效期（不查吊销表）；返回 { email, exp, iat, sig } 或 null
+export async function parseSessionToken(secret, token) {
   if (!token || !secret) return null;
   try {
     const raw = atob(token);
     const parts = raw.split("|");
-    if (parts.length !== 3) return null;
-    const [email, expStr, sig] = parts;
-    const exp = Number(expStr);
-    if (!exp || Math.floor(Date.now() / 1000) > exp) return null;
-    const expected = await hmacSha256Hex(secret, `${email}|${expStr}`);
+    let email, expStr, iatStr, sig, payload;
+    if (parts.length === 3) {
+      [email, expStr, sig] = parts;
+      payload = `${email}|${expStr}`;
+      iatStr = String(Number(expStr) - SESSION_TTL_SEC);
+    } else if (parts.length === 4) {
+      [email, expStr, iatStr, sig] = parts;
+      payload = `${email}|${expStr}|${iatStr}`;
+    } else return null;
+    const exp = Number(expStr), iat = Number(iatStr);
+    if (!exp || !Number.isFinite(iat) || Math.floor(Date.now() / 1000) > exp) return null;
+    const expected = await hmacSha256Hex(secret, payload);
     if (!timingSafeEqualStr(expected, sig)) return null;
-    return email;
+    return { email, exp, iat, sig };
   } catch {
     return null;
+  }
+}
+
+export async function verifySessionToken(secret, token) {
+  const t = await parseSessionToken(secret, token);
+  return t ? t.email : null;
+}
+
+// ---- 会话吊销（不换 ADMIN_AUTH_SECRET） ----
+let sessionTablesReady = false;
+async function ensureSessionTables(db) {
+  if (sessionTablesReady || !db) return;
+  await db.batch([
+    db.prepare("CREATE TABLE IF NOT EXISTS crm_revoked_sessions (sig TEXT PRIMARY KEY, exp INTEGER NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS crm_session_state (user_key TEXT PRIMARY KEY, min_iat INTEGER NOT NULL DEFAULT 0)")
+  ]);
+  sessionTablesReady = true;
+}
+const revocationCache = new Map(); // sig -> { revoked, at }，每 isolate 缓存 30 秒，省 D1 读取
+const REVOCATION_CACHE_MS = 30000;
+
+export async function isSessionRevoked(db, t) {
+  if (!db || !t) return false;
+  const hit = revocationCache.get(t.sig);
+  if (hit && Date.now() - hit.at < REVOCATION_CACHE_MS) return hit.revoked;
+  let revoked = false;
+  try {
+    await ensureSessionTables(db);
+    const row = await db.prepare(
+      "SELECT (SELECT 1 FROM crm_revoked_sessions WHERE sig = ?) AS r, (SELECT min_iat FROM crm_session_state WHERE user_key = ?) AS m"
+    ).bind(t.sig, String(t.email).toLowerCase()).first();
+    revoked = !!(row && (Number(row.r) === 1 || (row.m != null && t.iat < Number(row.m))));
+  } catch (e) {
+    // 查不到吊销表时放行（避免数据库抖动把所有人锁在外面），但记录日志
+    console.error("[auth] 会话吊销检查失败，暂按有效处理", String(e && e.message || e));
+    return false;
+  }
+  if (revocationCache.size > 500) revocationCache.clear();
+  revocationCache.set(t.sig, { revoked, at: Date.now() });
+  return revoked;
+}
+
+export async function revokeSession(db, t) {
+  if (!db || !t) return;
+  await ensureSessionTables(db);
+  const now = Math.floor(Date.now() / 1000);
+  await db.batch([
+    db.prepare("DELETE FROM crm_revoked_sessions WHERE exp < ?").bind(now),
+    db.prepare("INSERT INTO crm_revoked_sessions (sig, exp) VALUES (?, ?) ON CONFLICT(sig) DO NOTHING").bind(t.sig, t.exp)
+  ]);
+  revocationCache.set(t.sig, { revoked: true, at: Date.now() });
+}
+
+// 让该账号在此刻之前签发的所有会话失效（退出所有设备）
+export async function revokeAllSessionsFor(db, email, nowSec = Math.floor(Date.now() / 1000)) {
+  if (!db || !email) return;
+  await ensureSessionTables(db);
+  await db.prepare(
+    "INSERT INTO crm_session_state (user_key, min_iat) VALUES (?, ?) ON CONFLICT(user_key) DO UPDATE SET min_iat = excluded.min_iat"
+  ).bind(String(email).toLowerCase(), nowSec + 1).run();
+  revocationCache.clear();
+}
+
+// ---- 受信设备：本浏览器登录成功过，账号被锁时仍可在这里用密码登录 ----
+export async function createTrustedDeviceToken(secret, userId, nowSec = Math.floor(Date.now() / 1000)) {
+  const exp = nowSec + TRUSTED_TTL_SEC;
+  const payload = `trusted|${userId}|${exp}`;
+  return btoa(`${payload}|${await hmacSha256Hex(secret, payload)}`);
+}
+export async function isTrustedDeviceFor(secret, token, userId) {
+  if (!token || !secret) return false;
+  try {
+    const parts = atob(token).split("|");
+    if (parts.length !== 4 || parts[0] !== "trusted" || parts[1] !== userId) return false;
+    if (Math.floor(Date.now() / 1000) > Number(parts[2])) return false;
+    const expected = await hmacSha256Hex(secret, `trusted|${parts[1]}|${parts[2]}`);
+    return timingSafeEqualStr(expected, parts[3]);
+  } catch {
+    return false;
   }
 }
 
@@ -152,9 +253,9 @@ export async function isAuthorizedRequest(request, env) {
   // 2. Check session cookie (__Host-wg_admin_session only)
   const cookies = parseCookies(request.headers.get("Cookie"));
   const token = cookies[SESSION_COOKIE_NAME];
-  const email = await verifySessionToken(secret, token);
-  if (email) {
-    return { ok: true, mode: "session", email };
+  const t = await parseSessionToken(secret, token);
+  if (t && !(await isSessionRevoked(env.DB, t))) {
+    return { ok: true, mode: "session", email: t.email };
   }
 
   return { ok: false };
@@ -230,6 +331,8 @@ export function renderLoginPage() {
       display: block; text-align: center; margin-top: 14px; font-size: 12px;
       color: #6d6d6d; text-decoration: underline; cursor: pointer; background: none; border: none; padding: 0;
     }
+    .remember { display: flex; align-items: center; gap: 8px; font-weight: 400; font-size: 12px; color: #6d6d6d; margin: -4px 0 14px; }
+    .remember input { width: auto; margin: 0; }
     .msg { font-size: 13px; margin-top: 12px; text-align: center; min-height: 20px; }
     .user-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
     .user-opt { margin: 0; padding: 10px 12px; border-radius: 9px; border: 1.5px solid #e2e8f0; background: #fff; color: #334155; font-size: 14px; font-weight: 600; cursor: pointer; }
@@ -246,7 +349,7 @@ export function renderLoginPage() {
       <span class="badge">Admin</span>
     </div>
     <h1>管理后台登录</h1>
-    <p>请输入您的账号与密码登录（保持 30 天有效）。</p>
+    <p>请输入您的账号与密码登录（勾选保存登录可 30 天免登录）。</p>
 
     <!-- 默认：账号密码登录 -->
     <div id="mode-pass">
@@ -254,6 +357,7 @@ export function renderLoginPage() {
       <input type="text" id="login-user" placeholder="如：jiangziwen / chenbohan 或姓名" autocomplete="username">
       <label for="login-pass">密码</label>
       <input type="password" id="login-pass" placeholder="请输入登录密码" autocomplete="current-password">
+      <label class="remember"><input type="checkbox" id="login-remember" checked> 保存登录，30 天内打开不用再输密码（点「切换账号」退出后需重新登录）</label>
       <button type="button" id="pass-login-btn">立即登录</button>
       <button type="button" class="switch-link" id="to-otp-btn">或使用管理员邮箱验证码登录</button>
     </div>
@@ -280,6 +384,9 @@ export function renderLoginPage() {
       const userEl = document.getElementById('login-user');
       const passEl = document.getElementById('login-pass');
       const passBtn = document.getElementById('pass-login-btn');
+      const rememberEl = document.getElementById('login-remember');
+      const LAST_USER_KEY = 'wg_last_login_user';
+      try { const last = localStorage.getItem(LAST_USER_KEY); if (last) userEl.value = last; } catch (e) {}
       const modePass = document.getElementById('mode-pass');
       const modeOtp = document.getElementById('mode-otp');
       const emailEl = document.getElementById('login-email');
@@ -306,10 +413,11 @@ export function renderLoginPage() {
           const r = await fetch('/api/auth/otp', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'password', username, password })
+            body: JSON.stringify({ action: 'password', username, password, remember: rememberEl.checked })
           });
           const d = await r.json();
           if (!d.ok) throw new Error(d.message || '账号或密码错误');
+          try { if (rememberEl.checked) localStorage.setItem(LAST_USER_KEY, username); else localStorage.removeItem(LAST_USER_KEY); } catch (e) {}
           setMsg('登录成功，正在进入后台...', false);
           window.location.reload();
         } catch (e) {
@@ -368,7 +476,7 @@ export function renderLoginPage() {
           const r = await fetch('/api/auth/otp', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'verify', email, code })
+            body: JSON.stringify({ action: 'verify', email, code, remember: true })
           });
           const d = await r.json();
           if (!d.ok) throw new Error(d.message || '验证码无效或已过期');
@@ -380,7 +488,7 @@ export function renderLoginPage() {
         }
       });
 
-      passEl.focus();
+      if (userEl.value) passEl.focus(); else userEl.focus();
     })();
   </script>
 </body>
@@ -427,9 +535,21 @@ async function handleOtpRequestInner(context) {
   const ip = request.headers.get("CF-Connecting-IP") || "0.0.0.0";
 
   // 1.5 Logout (clears session cookie for account switching)
+  // 退出：把当前会话令牌记入吊销表（被抄走的 cookie 也随之失效）；all=true 时让该账号所有设备的会话失效
   if (body.action === "logout") {
     const clearCookie = `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
-    return jsonResp({ ok: true }, 200, { "Set-Cookie": clearCookie });
+    const t = await parseSessionToken(secret, parseCookies(request.headers.get("Cookie"))[SESSION_COOKIE_NAME]);
+    let revoked = false;
+    if (t) {
+      try {
+        if (body.all === true) await revokeAllSessionsFor(env.DB, t.email);
+        else await revokeSession(env.DB, t);
+        revoked = true;
+      } catch (e) {
+        console.error("[auth] 退出时吊销会话失败", String(e && e.message || e));
+      }
+    }
+    return jsonResp({ ok: true, revoked, all: body.all === true && revoked }, 200, { "Set-Cookie": clearCookie });
   }
 
   // 2. Independent username + password login (蒋子文 -> ADMIN_PASSWORD; 陈波含 -> CHENBOHAN_PASSWORD)
@@ -437,22 +557,26 @@ async function handleOtpRequestInner(context) {
     const rawUser = String(body.username || body.user || body.owner || "").trim();
     const picked = findCrmUserStrict(rawUser) || (rawUser.toLowerCase() === allowedEmail ? CRM_USERS[0] : null);
 
-    // Global circuit breaker: max 30 password failures across all IPs in 1 hour
-    const globalFails = await countWindowEvents(env.DB, "pw_fail:global", 3600);
-    if (globalFails >= 30) {
-      return jsonResp({ ok: false, error: "rate_limited", message: "全站密码尝试错误过多，密码登录已暂停 1 小时，请改用邮箱验证码登录" }, 429);
-    }
-
     // Per-IP limit: max 5 attempts in 10 minutes
     const ipAttempts = await countWindowEvents(env.DB, `pw_try:${ip}`, 600);
-    if (ipAttempts >= 5) {
+    if (ipAttempts >= PASSWORD_IP_MAX_TRIES) {
       return jsonResp({ ok: false, error: "rate_limited", message: "尝试次数过多，请 10 分钟后再试" }, 429);
     }
     await recordWindowEvent(env.DB, `pw_try:${ip}`);
 
+    // 账号不存在：只计每 IP 次数，不计入任何账号的失败（以前会算进全站熔断，导致所有人被锁）
     if (!picked) {
-      await recordWindowEvent(env.DB, "pw_fail:global");
       return jsonResp({ ok: false, error: "unauthorized", message: "账号不存在（支持 jiangziwen / chenbohan 或中文姓名）" }, 401);
+    }
+
+    // 每账号失败锁定：1 小时内输错 10 次只锁这个账号；本浏览器登录成功过（受信设备）不受此锁
+    const trusted = await isTrustedDeviceFor(secret, parseCookies(request.headers.get("Cookie"))[TRUSTED_COOKIE_NAME], picked.id);
+    const acctKey = `pw_fail:acct:${picked.id}`;
+    if (!trusted) {
+      const acctFails = await countWindowEvents(env.DB, acctKey, 3600);
+      if (acctFails >= PASSWORD_ACCOUNT_MAX_FAILS) {
+        return jsonResp({ ok: false, error: "rate_limited", message: `${picked.name}的账号 1 小时内密码输错过多，已暂时锁定；请在之前登录过的电脑上登录，或改用邮箱验证码登录` }, 429);
+      }
     }
 
     const expectedPass = picked.id === "chenbohan"
@@ -466,13 +590,18 @@ async function handleOtpRequestInner(context) {
 
     const inputPass = typeof body.password === "string" ? body.password : "";
     if (!timingSafeEqualStr(inputPass, expectedPass)) {
-      await recordWindowEvent(env.DB, "pw_fail:global");
+      await recordWindowEvent(env.DB, acctKey);
       return jsonResp({ ok: false, error: "unauthorized", message: "账号或密码错误" }, 401);
     }
 
     const sessionToken = await createSessionToken(secret, picked.id);
-    const cookie = `${SESSION_COOKIE_NAME}=${sessionToken}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`;
-    return jsonResp({ ok: true, user: picked }, 200, { "Set-Cookie": cookie });
+    const trustedToken = await createTrustedDeviceToken(secret, picked.id);
+    const headers = new Headers({ "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+    // 保存登录（默认）：cookie 保留 30 天，关浏览器再开不用重新登录；不勾选：关掉浏览器即失效
+    const keep = body.remember !== false;
+    headers.append("Set-Cookie", `${SESSION_COOKIE_NAME}=${sessionToken}; Path=/; HttpOnly; Secure; SameSite=Lax${keep ? `; Max-Age=${SESSION_TTL_SEC}` : ""}`);
+    headers.append("Set-Cookie", `${TRUSTED_COOKIE_NAME}=${trustedToken}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${TRUSTED_TTL_SEC}`);
+    return new Response(JSON.stringify({ ok: true, user: picked }), { status: 200, headers });
   }
 
   // 3. Email OTP flow

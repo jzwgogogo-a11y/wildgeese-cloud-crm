@@ -1,12 +1,48 @@
 // 轻量自动迁移：新字段只加不改。部署后首次请求自动补列，无需手动执行迁移；
-// migrations/0011 与此处保持一致，供留档与手动执行。失败静默（字段已存在等）。
+// migrations/0023 与此处保持一致，供留档与手动执行。
+// 2026-12-12 审查后改为：每张表先用 PRAGMA table_info 读一次现有列，只对缺的列执行 ALTER，
+// 不再每个新 isolate 盲跑几十条 ALTER；「列已存在」之外的错误写 console.error，不再静默吞掉。
 const done = new Set();
+const tableCols = new Map(); // table -> Set(已存在列名)，每 isolate 读一次
+
+function isDuplicateColumnError(e) {
+  return /duplicate column|already exists/i.test(String(e && e.message || e));
+}
+
+async function existingColumns(env, table) {
+  if (tableCols.has(table)) return tableCols.get(table);
+  let cols = null;
+  try {
+    const r = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
+    cols = new Set((r.results || []).map((x) => String(x.name)));
+  } catch (e) {
+    console.error(`[schema] 读取 ${table} 表结构失败`, String(e && e.message || e));
+  }
+  if (cols && cols.size) tableCols.set(table, cols);
+  return cols; // null 或空表示读不到（表不存在或无权限），调用方退回逐条 ALTER
+}
+
 export async function ensureColumns(env, specs) {
-  for (const [table, col, ddl] of specs) {
-    const key = table + "." + col;
-    if (done.has(key)) continue;
-    try { await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`).run(); } catch {}
-    done.add(key);
+  const pending = specs.filter(([table, col]) => !done.has(table + "." + col));
+  const byTable = new Map();
+  for (const spec of pending) {
+    if (!byTable.has(spec[0])) byTable.set(spec[0], []);
+    byTable.get(spec[0]).push(spec);
+  }
+  for (const [table, list] of byTable) {
+    const cols = await existingColumns(env, table);
+    for (const [, col, ddl] of list) {
+      const key = table + "." + col;
+      if (cols && cols.has(col)) { done.add(key); continue; }
+      try {
+        await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`).run();
+        if (cols) cols.add(col);
+        done.add(key);
+      } catch (e) {
+        if (isDuplicateColumnError(e)) done.add(key);
+        else console.error(`[schema] 补列失败 ${key}`, String(e && e.message || e)); // 不标记完成，下次请求再试
+      }
+    }
   }
   await ensureIndexes(env);
 }
@@ -31,9 +67,34 @@ let indexesDone = false;
 export async function ensureIndexes(env) {
   if (indexesDone) return;
   indexesDone = true;
-  for (const ddl of INDEX_DDL) {
-    try { await env.DB.prepare(ddl).run(); } catch {}
+  // 一次 batch 建全部索引；batch 失败（例如某张表在这个库里不存在）再逐条建，逐条记录错误
+  try {
+    await env.DB.batch(INDEX_DDL.map((ddl) => env.DB.prepare(ddl)));
+    return;
+  } catch (e) {
+    console.error("[schema] 批量建索引失败，改逐条", String(e && e.message || e));
   }
+  for (const ddl of INDEX_DDL) {
+    try { await env.DB.prepare(ddl).run(); }
+    catch (e) { console.error("[schema] 建索引失败", ddl, String(e && e.message || e)); }
+  }
+}
+
+// 分块批量执行写语句（D1 batch 是一个事务；单批过大易超时，按 size 分块）。
+// 返回 { ok, failed }，失败写 console.error，不吞掉。
+export async function runBatched(env, statements, label = "batch", size = 50) {
+  let ok = 0, failed = 0;
+  for (let i = 0; i < statements.length; i += size) {
+    const chunk = statements.slice(i, i + size);
+    try {
+      await env.DB.batch(chunk);
+      ok += chunk.length;
+    } catch (e) {
+      failed += chunk.length;
+      console.error(`[${label}] 批量写入失败（${chunk.length} 条）`, String(e && e.message || e));
+    }
+  }
+  return { ok, failed };
 }
 export const LEAD_EXTRA = [
   ["crm_leads", "estimated_amount", "REAL DEFAULT 0"],
@@ -82,7 +143,9 @@ export const LEAD_EXTRA = [
   ["crm_leads", "founded_year", "INTEGER DEFAULT 0"],
   ["crm_leads", "branch_count", "INTEGER DEFAULT 0"],
   ["crm_leads", "has_ecommerce", "TEXT DEFAULT 'unknown'"],
-  ["crm_leads", "expansion_signals", "TEXT DEFAULT ''"]
+  ["crm_leads", "expansion_signals", "TEXT DEFAULT ''"],
+  // 0023: 退订/勿再联系（对方点了退订链接或邮箱客户端一键退订；服务端据此拒发）
+  ["crm_leads", "do_not_contact", "INTEGER DEFAULT 0"]
 ];
 // 0014: 博客中文标题（后台列表显示用；没有中文版文章时手动填，不影响前台）
 export const POST_EXTRA = [

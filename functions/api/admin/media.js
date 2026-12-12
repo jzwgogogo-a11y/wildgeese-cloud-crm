@@ -1,5 +1,40 @@
 import { jsonResponse } from "../_utils.js";
 
+// 2026-12-12 审查后：这个 R2 桶和官网共用，只收图片。按文件头字节判断真实类型（不信浏览器报的类型和扩展名），
+// 不收 SVG（可内嵌脚本）、HTML、PDF、可执行文件等；对象的 Content-Type 与扩展名一律按识别出的图片类型写。
+const IMAGE_TYPES = {
+  "image/jpeg": ".jpg",
+  "image/png": ".png",
+  "image/gif": ".gif",
+  "image/webp": ".webp",
+  "image/avif": ".avif"
+};
+const EXT_ALIASES = { ".jpeg": ".jpg" };
+
+export function sniffImageType(bytes) {
+  if (!bytes || bytes.length < 12) return null;
+  const b = bytes;
+  const ascii = (from, to) => String.fromCharCode(...b.slice(from, to));
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b[0] === 0x89 && ascii(1, 4) === "PNG" && b[4] === 0x0d && b[5] === 0x0a) return "image/png";
+  if (ascii(0, 6) === "GIF87a" || ascii(0, 6) === "GIF89a") return "image/gif";
+  if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return "image/webp";
+  if (ascii(4, 8) === "ftyp" && /^(avif|avis)$/.test(ascii(8, 12))) return "image/avif";
+  return null;
+}
+
+// 让 key 的扩展名与真实类型一致（防止用 .html/.svg 之类扩展名把图片以外的东西放进官网桶）
+export function keyWithImageExt(key, type) {
+  const want = IMAGE_TYPES[type];
+  const m = key.match(/\.[a-z0-9]{1,5}$/);
+  if (m) {
+    const ext = EXT_ALIASES[m[0]] || m[0];
+    if (ext === want) return key;
+    return key.slice(0, -m[0].length) + want;
+  }
+  return key + want;
+}
+
 function sanitizeKey(name) {
   return String(name || "")
     .toLowerCase()
@@ -50,6 +85,16 @@ export async function onRequestPost(context) {
 
     if (!bytes || bytes.byteLength === 0 || bytes.byteLength > 8 * 1024 * 1024) {
       return jsonResponse({ ok: false, error: "invalid_input", message: "File empty or exceeds 8MB" }, 400);
+    }
+
+    const sniffed = sniffImageType(bytes);
+    if (!sniffed) {
+      return jsonResponse({ ok: false, error: "unsupported_type", message: "只能上传图片（JPG / PNG / GIF / WebP / AVIF），其他文件不允许放进官网图片库" }, 415);
+    }
+    contentType = sniffed;
+    key = keyWithImageExt(key, sniffed);
+    if (!key || key.startsWith(".")) {
+      return jsonResponse({ ok: false, error: "invalid_input", message: "文件名无效" }, 400);
     }
 
     if (env.MEDIA_BUCKET) {
