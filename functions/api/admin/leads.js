@@ -1,6 +1,6 @@
 import { jsonResponse } from "../_utils.js";
 import { CRM_USERS, resolveCrmUser } from "../_auth.js";
-import { ensureColumns, LEAD_EXTRA } from "../_schema.js";
+import { ensureColumns, LEAD_EXTRA, runBatched } from "../_schema.js";
 import { leadTrackingMap } from "../_email_tracking.js";
 import { SCORE_RULES, gradeOf, publicScoreRules } from "../_scoring_rules.js";
 const SR = SCORE_RULES;
@@ -192,14 +192,19 @@ export async function ensureLeadLibraries(env, force = false) {
     const { results } = await env.DB.prepare(
       `SELECT id, company, contact, contact_title, email, phone, whatsapp, website, country, business_type, product_tags, source, muse_channel, status, quality_grade, company_size, employee_range, customs_import_count_12m, customs_status, lead_library, lead_library_manual, upstream_partners, downstream_customers, legal_representative, key_person_name, key_person_title, key_person_email, key_person_phone, key_person_source, key_person_status, channel_verdict, channel_basis, channel_confidence, has_own_factory, imports_from_china, pain_points, breakthrough_notes, founded_year, branch_count, has_ecommerce, expansion_signals, email_count, last_emailed_at, notes FROM crm_leads`
     ).all();
+    const updates = [];
     for (const row of results || []) {
       const target = resolveLeadLibrary(row);
       if (normalizeLeadLibrary(row.lead_library, row.status) !== target || !String(row.lead_library || "").trim()) {
-        await env.DB.prepare(`UPDATE crm_leads SET lead_library=? WHERE id=?`).bind(target, row.id).run();
+        updates.push(env.DB.prepare(`UPDATE crm_leads SET lead_library=? WHERE id=?`).bind(target, row.id));
       }
     }
-    lastLibraryRecalcVersion = LIBRARY_RULE_VERSION;
-  } catch {}
+    // 以前逐条 await UPDATE；改为分块 DB.batch，失败写日志而不是静默吞掉
+    const { failed } = await runBatched(env, updates, "lead-library");
+    if (!failed) lastLibraryRecalcVersion = LIBRARY_RULE_VERSION;
+  } catch (e) {
+    console.error("[lead-library] 分库重算失败", String(e && e.message || e));
+  }
 }
 function inferTags(row) {
   const explicit = String(row.product_tags || "").trim();
@@ -919,12 +924,13 @@ export async function onRequestGet(context) {
     // 存量回算：突破分落库（与现算不一致才更新，首次打开列表自动补齐 102 家存量）
     try {
       const storedById = new Map(allRawRows.map((r) => [r.id, Number(r.breakthrough_score)]));
-      for (const r of allRows) {
-        if (storedById.get(r.id) !== r.breakthrough_score) {
-          await env.DB.prepare(`UPDATE crm_leads SET breakthrough_score = ? WHERE id = ?`).bind(r.breakthrough_score, r.id).run();
-        }
-      }
-    } catch {}
+      const updates = allRows
+        .filter((r) => storedById.get(r.id) !== r.breakthrough_score)
+        .map((r) => env.DB.prepare(`UPDATE crm_leads SET breakthrough_score = ? WHERE id = ?`).bind(r.breakthrough_score, r.id));
+      await runBatched(env, updates, "breakthrough-writeback");
+    } catch (e) {
+      console.error("[breakthrough-writeback] 突破分回写失败", String(e && e.message || e));
+    }
     const stats = {
       total: allRows.length,
       newCount: 0,
@@ -1055,7 +1061,11 @@ export async function cleanupScrapedLeads(env, dryRun, extraProtectedIds = []) {
     // 预览时快照的关键/已发信 id 由前端带回执行请求：预览触发的重算即使把某家
     // 暂时降到抓取库，执行时也仍受保护，不会被顺手删掉。
     for (const n of extraProtectedIds) if (Number.isInteger(n) && n > 0 && !protectedIds.includes(n)) protectedIds.push(n);
-  } catch {}
+  } catch (e) {
+    // 快照失败时不能继续删：否则关键/已发信客户失去保护。以前这里静默吞掉。
+    console.error("[cleanup-scraped] 保护名单快照失败，中止清理", String(e && e.message || e));
+    throw new Error("保护名单读取失败，已中止清理：" + String(e && e.message || e));
+  }
   await ensureLeadLibraries(env, true);
   const where = CLEANUP_SCRAPED_WHERE
     + (protectedIds.length ? ` AND id NOT IN (${protectedIds.join(",")})` : "");
@@ -1064,10 +1074,13 @@ export async function cleanupScrapedLeads(env, dryRun, extraProtectedIds = []) {
   const deletable = Number(countRow && countRow.n || 0);
   let deleted = 0;
   if (!dryRun && deletable > 0) {
-    await env.DB.prepare(
-      `DELETE FROM crm_email_logs WHERE lead_id IN (SELECT id FROM crm_leads WHERE ${where})`).run();
-    const res = await env.DB.prepare(`DELETE FROM crm_leads WHERE ${where}`).run();
-    deleted = (res && res.meta && res.meta.changes) || 0;
+    // 两条删除放进一个 batch（同一事务），避免只删了发信记录、线索没删的半截状态
+    const res = await env.DB.batch([
+      env.DB.prepare(`DELETE FROM crm_email_logs WHERE lead_id IN (SELECT id FROM crm_leads WHERE ${where})`),
+      env.DB.prepare(`DELETE FROM crm_leads WHERE ${where}`)
+    ]);
+    const last = res && res[1];
+    deleted = (last && last.meta && last.meta.changes) || 0;
   }
   const libs = await env.DB.prepare(
     `SELECT lead_library, COUNT(*) AS n FROM crm_leads GROUP BY lead_library`).all();
@@ -1461,7 +1474,7 @@ export async function onRequestPost(context) {
           targetCount || rawList.length, minScore, inserted, skipped, filteredLowScore + filteredBelowKey, avgScore,
           JSON.stringify(channelCounts)
         ).run();
-      } catch {}
+      } catch (e) { console.error("[muse-run] 搜客战报写入失败", String(e && e.message || e)); }
     }
 
     return jsonResponse({
@@ -1628,12 +1641,12 @@ export async function onRequestPut(context) {
         const bt = evaluateLeadQuality(fresh).breakthrough_score;
         await env.DB.prepare(`UPDATE crm_leads SET breakthrough_score = ? WHERE id = ?`).bind(bt, id).run();
       }
-    } catch {}
+    } catch (e) { console.error("[lead-put] 突破分重算失败", id, String(e && e.message || e)); }
     // 判定明确为同行制造商：移出关键线索库（已回复/高意向/成交的真实客户除外）
     if (body.channel_verdict !== undefined && normalizeChannelVerdict(body.channel_verdict) === "competitor") {
       try {
         await env.DB.prepare(`UPDATE crm_leads SET lead_library='scraped' WHERE id = ? AND status NOT IN ('replied','qualified','won')`).bind(id).run();
-      } catch {}
+      } catch (e) { console.error("[lead-put] 同行移出关键库失败", id, String(e && e.message || e)); }
     }
     // 自动分库：编辑后一律按规则重算归属。手动指定与发信状态冲突时以发信状态为准
     // （已发未回复 → 已发信库；已回复/高意向/成交 → 关键库；未发价值≥80 → 关键库；
@@ -1646,7 +1659,7 @@ export async function onRequestPut(context) {
           await env.DB.prepare(`UPDATE crm_leads SET lead_library=? WHERE id = ?`).bind(target, id).run();
         }
       }
-    } catch {}
+    } catch (e) { console.error("[lead-put] 分库重算失败", id, String(e && e.message || e)); }
     return jsonResponse({ ok: true });
   } catch (e) {
     return jsonResponse({ ok: false, error: "server_error", message: "服务器处理失败：" + String(e && e.message || e), detail: String(e && e.message || e) }, 500);
