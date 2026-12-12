@@ -49,7 +49,8 @@
 
 ## 三、开发与发布纪律（必须遵守）
 
-- 改完 JS 后先 `node --check` 全部 `.js` 文件，再跑 `node --test tests/*.test.mjs`（说明见 `tests/README.md`）；改 `public/crm.js` 时同步递增 `public/index.html` 的 `?v=...` 版本号防缓存。
+- **文件长度与代码放置规则见 `AGENTS.md`**：`.js`/`.css` 单文件不超过 500 行、`.html` 不超过 900 行且不内嵌大段脚本/样式；超限先拆再加。2026-12-12 已把 `leads.js`、`leads-outreach.js`、`crm.js`、`index.html` 按功能拆成小文件（后端在 `functions/api/admin/_leads/`、`_outreach/`，前端在 `public/js/app/`、`public/js/crm/`、`public/css/`）。
+- 改完 JS 后先 `node --check` 全部 `.js` 文件，再跑 `node --test tests/*.test.mjs`（说明见 `tests/README.md`，含文件长度检查）；改前端文件时同步递增 `public/index.html` 里入口脚本和样式链接的 `?v=...` 版本号防缓存。
 - 官网和后台共用 R2 桶，媒体上传只收 JPG/PNG/GIF/WebP/AVIF 图片。
 - **正式站发布前防回退检查**：任何仓库发布正式站前，必须先 `git fetch origin` 并确认 `git merge-base --is-ancestor origin/main HEAD`，不包含就禁止发布。
 - 发布命令：
