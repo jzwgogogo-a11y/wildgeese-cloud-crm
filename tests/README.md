@@ -11,3 +11,4 @@ node --test tests/*.test.mjs
 - `auth.test.mjs`：会话令牌（新旧格式）、退出作废、按账号锁定的纯函数测试。
 - `schema.test.mjs`：自动补列只补缺的列、批量写入分块与出错记录。
 - `media.test.mjs`：媒体上传只收图片。
+- `file-size.test.mjs`：文件长度检查（规则见根目录 `AGENTS.md`，也可单独跑 `node scripts/check-file-size.mjs`）。

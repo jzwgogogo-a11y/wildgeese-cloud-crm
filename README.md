@@ -9,6 +9,7 @@
 - **多语言精炼开发信**：3 种场景（首封破冰 / 3 天跟进 / 样品与报价）× 8 种语言一键切换 + 中文对照，支持复制/本机邮箱打开 + 记入台账，也支持云端直接发信（Gmail SMTP，带退订链接、每日上限与防重复发送）。
 - **评分规则**：唯一来源 `functions/api/_scoring_rules.js`。
 - **测试**：`node --test tests/*.test.mjs`（见 `tests/README.md`）。
+- **代码规则**：文件长度上限与新功能放哪，见 `AGENTS.md`（所有 AI 改代码前先读）。
 
 ## 首次部署环境变量（在 Cloudflare Pages 后台配置，勿写入代码）
 - `ADMIN_AUTH_SECRET`（必填，至少 32 字符随机字符串）
