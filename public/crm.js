@@ -225,7 +225,10 @@
     try { data = JSON.parse(text); } catch {}
     if (!res.ok || data.ok === false) {
       const snippet = text && !data.message ? text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160) : "";
-      throw new Error(data.message || (data.detail ? `${data.error || "error"}：${data.detail}` : data.error) || (snippet ? `HTTP ${res.status}：${snippet}` : `HTTP ${res.status}（服务器未返回具体原因，请重试；若为发信失败请检查发信设置里的应用专用密码）`));
+      const err = new Error(data.message || (data.detail ? `${data.error || "error"}：${data.detail}` : data.error) || (snippet ? `HTTP ${res.status}：${snippet}` : `HTTP ${res.status}（服务器未返回具体原因，请重试；若为发信失败请检查发信设置里的应用专用密码）`));
+      err.code = data.error || "";
+      err.status = res.status;
+      throw err;
     }
     return data;
   }
@@ -605,6 +608,7 @@
                 <button type="button" class="crm-score-btn ${qCls}" data-score-id="${item.id}" title="价值分（占100%，按价值排名入库，≥80进关键库）。点击查看拆解">价值 ${item.quality_score || 0}</button>
                 <button type="button" class="crm-score-btn crm-grade-c" data-score-id="${item.id}" title="突破记录（只记录展示、不算分、不进排名）：体量/痛点/中国供应链/决策人可达性。点击看拆解" style="opacity:.65;font-size:11px">突破记录 ${item.breakthrough_score ?? "—"}</button>
                 ${item.is_double_high ? `<span class="crm-pill done" title="价值≥80且突破记录≥70（展示标签，突破不计分）：优先发信、优先跟进">重点攻坚</span>` : ""}
+                ${Number(item.do_not_contact || 0) === 1 ? `<span class="crm-pill" style="background:#fee2e2;color:#b91c1c" title="对方已点退订，系统不再给他发开发信">已退订</span>` : ""}
               </div>
               <div class="lead-sub">${site ? `<a href="${esc(item.website)}" target="_blank" rel="noopener">${esc(site)}</a>` : ""}${site && item.business_type ? `<i>·</i>` : ""}${item.business_type ? `<span>${esc(item.business_type)}</span>` : ""}</div>
               <div class="lead-sig">
@@ -2018,10 +2022,18 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
     let batchScope = crmState.tab === "key" ? "key" : "all";
     const scopedPending = () => (batchScope === "key" ? pending.filter((it) => it.lead_library === "key") : pending);
     const eligibleOf = () => scopedPending()
-      .filter((it) => (it.email || "").trim() && Number(it.quality_score || 0) >= BATCH_SEND_MIN_SCORE)
+      .filter((it) => (it.email || "").trim() && Number(it.do_not_contact || 0) !== 1 && Number(it.quality_score || 0) >= BATCH_SEND_MIN_SCORE)
       .sort((a, b) => (Number(b.quality_score || 0) - Number(a.quality_score || 0)) || (Number(b.is_double_high) - Number(a.is_double_high)));
     let batchLimit = 20;
-    const selectedLeads = () => { const el = eligibleOf(); return batchLimit > 0 ? el.slice(0, batchLimit) : el; };
+    // 每日上限（服务端按发件地址滚动 24 小时计，超了会直接拒发）：本批最多发「今天剩余额度」家
+    let quota = null;
+    try { quota = await apiJson(`/api/admin/leads-outreach?quota=1&from=${encodeURIComponent(BATCH_SEND_FROM)}`); } catch {}
+    const selectedLeads = () => {
+      const el = eligibleOf();
+      let n = batchLimit > 0 ? batchLimit : el.length;
+      if (quota) n = Math.min(n, quota.remaining);
+      return el.slice(0, n);
+    };
 
     modalRoot.innerHTML = `
       <div class="crm-modal-bg">
@@ -2057,6 +2069,7 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
       const eligible = eligibleOf();
       const skipLow = scoped.filter((it) => (it.email || "").trim() && Number(it.quality_score || 0) < BATCH_SEND_MIN_SCORE).length;
       const skipNoEmail = scoped.filter((it) => !(it.email || "").trim()).length;
+      const skipUnsub = scoped.filter((it) => (it.email || "").trim() && Number(it.do_not_contact || 0) === 1).length;
       const skipped = scoped.length - eligible.length;
       const remain = eligible.length - sel.length;
       const hi = sel.length ? Number(sel[0].quality_score || 0) : 0;
@@ -2064,8 +2077,10 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
       document.getElementById("batch-summary").innerHTML =
         `发送范围：<b>${batchScope === "key" ? "只发关键线索" : "全部待发"}</b>，将发送 <b>${sel.length} 家</b>（按价值分排序，重点攻坚同分优先${sel.length ? `，最高价值 ${hi} 分、最低价值 ${lo} 分` : ""}）<br>` +
         (remain > 0 ? `剩余待发 ${remain} 家留待下批<br>` : "") +
-        `跳过 ${skipped} 家（${BATCH_SEND_MIN_SCORE} 分以下 ${skipLow} 家、无邮箱 ${skipNoEmail} 家）<br>` +
-        `发件邮箱：${BATCH_SEND_FROM}，每封按客户信息个性化生成，间隔约 2.5 秒逐封发送`;
+        `跳过 ${skipped} 家（${BATCH_SEND_MIN_SCORE} 分以下 ${skipLow} 家、无邮箱 ${skipNoEmail} 家${skipUnsub ? `、已退订 ${skipUnsub} 家` : ""}）<br>` +
+        `发件邮箱：${BATCH_SEND_FROM}，每封按客户信息个性化生成、末尾自动带退订链接，间隔约 2.5 秒逐封发送<br>` +
+        (quota ? `每日上限：这个发件邮箱近 24 小时已发 <b>${quota.used}</b> 封，上限 ${quota.limit} 封，今天还能发 <b>${quota.remaining}</b> 封${quota.remaining === 0 ? "（今天额度已用完，明天再发）" : ""}<br>` : "") +
+        `发送过程中请不要关闭这个页面（关闭会中断，已发的不受影响）`;
       const startBtn = document.getElementById("batch-start");
       startBtn.disabled = !sel.length;
       startBtn.textContent = `开始发送（${sel.length} 家）`;
@@ -2105,6 +2120,10 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
       let stopped = false;
 
       const batch = selectedLeads();
+      const skippedByServer = [];
+      let limitHit = false;
+      const warnLeave = (ev) => { ev.preventDefault(); ev.returnValue = ""; };
+      window.addEventListener("beforeunload", warnLeave);
       for (const lead of batch) {
         processed += 1;
         progressEl.textContent = `正在发送 ${processed}/${batch.length}：${lead.company}（成功 ${okCount} · 失败 ${failures.length}）`;
@@ -2126,6 +2145,13 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
           okCount += 1;
           consecutiveFails = 0;
         } catch (e) {
+          // 服务端合规拦截不算发送失败：已退订/重复发送跳过；到每日上限立即停
+          if (e.code === "daily_limit_reached") { limitHit = true; failures.push({ company: lead.company, error: e.message }); break; }
+          if (["unsubscribed", "duplicate_recent", "duplicate_in_progress", "lead_bounced"].includes(e.code)) {
+            skippedByServer.push({ company: lead.company, error: e.message });
+            if (processed < batch.length) await sleepMs(300);
+            continue;
+          }
           failures.push({ company: lead.company, error: e.message });
           consecutiveFails += 1;
           if (consecutiveFails >= 3) { stopped = true; break; }
@@ -2133,17 +2159,23 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
         if (processed < batch.length) await sleepMs(2500);
       }
 
+      window.removeEventListener("beforeunload", warnLeave);
       const unprocessed = batch.length - processed;
       const remainNext = eligibleOf().length - batch.length;
       const skipped = scopedPending().length - eligibleOf().length;
       crmState.batchSending = false;
-      progressEl.textContent = stopped
+      progressEl.textContent = limitHit
+        ? `已停止：发件邮箱到了每日上限（已处理 ${processed}/${batch.length}），剩下的明天再发`
+        : stopped
         ? `已自动停止：连续 3 家发送失败（已处理 ${processed}/${batch.length}）`
         : `发送完成：${processed}/${batch.length}`;
       resultEl.innerHTML =
         `成功 <b>${okCount} 家</b> · 失败 ${failures.length} 家 · 跳过 ${skipped} 家` +
         (unprocessed > 0 ? ` · 未处理 ${unprocessed} 家` : "") +
         (remainNext > 0 ? ` · 剩余待发 ${remainNext} 家留待下批` : "") +
+        (skippedByServer.length
+          ? `<div style="margin-top:8px;color:#92400e">系统拦下 ${skippedByServer.length} 家（已退订/近期发过）：<br>${skippedByServer.map((f) => `${esc(f.company)}：${esc(f.error)}`).join("<br>")}</div>`
+          : "") +
         (failures.length
           ? `<div style="margin-top:8px;color:#b91c1c">${failures.map((f) => `${esc(f.company)}：${esc(f.error)}`).join("<br>")}</div>`
           : "");
@@ -2174,6 +2206,7 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
         apiJson(`/api/admin/leads-outreach?leadId=${lead.id}`),
         apiJson("/api/admin/crm-settings").catch(() => ({}))
       ]);
+      draftRes.draft.doNotContact = Boolean(draftRes.doNotContact);
       crmState.draftLang = draftRes.draft.lang;
       crmState.draftStage = draftRes.draft.stage || targetStage;
       renderOutreachModal(lead, draftRes.draft, histRes.logs || [], histRes.fromEmail || "sales@mail.wildgeeseworkwear.com", fetchDraft, settingsRes.senderAccounts || []);
@@ -2260,6 +2293,8 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
             </div>
           </div>
 
+          ${draft.doNotContact ? `<div style="margin-top:12px;padding:8px 12px;border-radius:8px;background:#fee2e2;color:#b91c1c;font-size:13px">这家已退订（点过邮件里的退订链接），系统不会再直接发送；也请不要用本机邮箱再给他发开发信。</div>` : ""}
+          <div style="margin-top:6px;font-size:12px;color:#6b7280;text-align:right">直接发送的信末尾会自动加一行退订链接（按信件语言），并带一键退订邮件头。</div>
           <div style="margin-top:14px;display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:8px">
             <button type="button" class="crm-btn" id="out-copy">复制主题与正文</button>
             <button type="button" class="crm-btn" id="out-mailto">用本机邮箱打开</button>
@@ -2318,20 +2353,32 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
       const to = document.getElementById("out-to").value.trim();
       if (!(await crmConfirm(`确认用 ${fromEmailSel} 直接发送给 ${to}？`))) return;
       btn.disabled = true; btn.textContent = "发送中…";
+      const sendOnce = (confirmDuplicate) => apiJson("/api/admin/leads-outreach", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "send",
+          leadId: lead.id,
+          language: draft.lang, stage: draft.stage || "intro",
+          fromEmail: fromEmailSel,
+          to,
+          subject: document.getElementById("out-subj").value.trim(),
+          body: document.getElementById("out-body").value.trim(),
+          ...(confirmDuplicate ? { confirmDuplicate: true } : {})
+        })
+      });
       try {
-        const res = await apiJson("/api/admin/leads-outreach", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "send",
-            leadId: lead.id,
-            language: draft.lang, stage: draft.stage || "intro",
-            fromEmail: fromEmailSel,
-            to,
-            subject: document.getElementById("out-subj").value.trim(),
-            body: document.getElementById("out-body").value.trim()
-          })
-        });
+        let res;
+        try {
+          res = await sendOnce(false);
+        } catch (e) {
+          if (e.code !== "duplicate_recent") throw e;
+          if (!(await crmConfirm(`${e.message}。确定还要再发一次吗？`))) {
+            btn.disabled = false; btn.textContent = "直接发送";
+            return;
+          }
+          res = await sendOnce(true);
+        }
         toast(`已从 ${res.from} 发出，${res.followDays || nextDaysHint} 天后（${res.nextFollow}）提醒跟进`);
         close();
         loadLeads();
@@ -2354,7 +2401,7 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
             body: document.getElementById("out-body").value.trim()
           })
         });
-        toast(`已记入发信台账，${res.followDays || nextDaysHint} 天后（${res.nextFollow}）提醒跟进`);
+        toast(res.warning || `已记入发信台账，${res.followDays || nextDaysHint} 天后（${res.nextFollow}）提醒跟进`, Boolean(res.warning));
         close();
         loadLeads();
       } catch (e) {

@@ -4,6 +4,10 @@ import { getUserMailSettings } from "./crm-settings.js";
 import { ensureColumns } from "../_schema.js";
 import { sendViaSmtp, listSenderAccounts, normalizeEmail } from "../_smtp.js";
 import { ensureTrackingSchema, newTrackToken, buildTrackedHtml } from "../_email_tracking.js";
+import {
+  ensureOutreachGuardSchema, checkBeforeSend, claimSendingSlot, unsubscribeUrl, withUnsubscribeFooter,
+  unsubscribeHeaders, dailyLimitOf, sentInLast24h, isUnsubscribed
+} from "../_outreach_guard.js";
 
 // ---- 外语信防中文混入 ----
 // 线索的 business_type / product_tags / notes 等内部字段是中文记录（搜客入库口径），
@@ -1070,6 +1074,14 @@ export async function onRequestGet(context) {
   if (url.searchParams.get("default_templates")) {
     return jsonResponse({ ok: true, defaultTemplates: allDefaultTemplates() });
   }
+  if (url.searchParams.get("quota")) {
+    // 每日发送上限与近 24 小时已发数（批量发送弹窗显示用）
+    await ensureTrackingSchema(env);
+    const fromEmail = normalizeEmail(url.searchParams.get("from") || "sales@mail.wildgeeseworkwear.com");
+    const used = await sentInLast24h(env, fromEmail);
+    const limit = dailyLimitOf(env);
+    return jsonResponse({ ok: true, fromEmail, limit, used, remaining: Math.max(0, limit - used) });
+  }
   const leadId = Number(url.searchParams.get("leadId"));
   const userId = (context.data && context.data.user && context.data.user.id) || "jiangziwen";
   const userSettings = await getUserMailSettings(env, userId);
@@ -1146,7 +1158,9 @@ async function handleOutreachPost(context) {
     // 预览（写开发信弹窗/模板预览）与批量发送共用此 draft 生成路径：
     // 落款兜底保证两处看到的、发出的都带蒋子文 · WILD GEESE + 官网 + WhatsApp。
     draft = { ...draft, body: ensureSignature(rotateCtaInBody(draft.body, lead, lang, stage)), zhBody: ensureSignature(rotateCtaInBody(draft.zhBody || "", lead, "zh", stage)) };
-    return jsonResponse({ ok: true, draft, to: lead.email || "", fromEmail: "sales@mail.wildgeeseworkwear.com" });
+    await ensureOutreachGuardSchema(env);
+    const doNotContact = await isUnsubscribed(env, lead.email, lead).catch(() => false);
+    return jsonResponse({ ok: true, draft, to: lead.email || "", fromEmail: "sales@mail.wildgeeseworkwear.com", doNotContact });
   }
 
   if (action === "log_manual") {
@@ -1162,6 +1176,9 @@ async function handleOutreachPost(context) {
 
     const fromAddr = (env && env.OUTREACH_FROM_EMAIL) || "sales@mail.wildgeeseworkwear.com";
     const operator = (context.data && context.data.user && context.data.user.name) || "蒋子文";
+    await ensureOutreachGuardSchema(env);
+    const unsubscribedWarning = (await isUnsubscribed(env, toEmail, lead).catch(() => false))
+      ? `注意：${toEmail} 已退订，以后请不要再给他发开发信` : "";
     const prevCount = Number(lead.email_count || 0);
     const followDays = prevCount === 0 ? 3 : prevCount === 1 ? 7 : 14;
     const nextFollow = new Date(Date.now() + followDays * 86400 * 1000).toISOString().slice(0, 10);
@@ -1178,7 +1195,7 @@ async function handleOutreachPost(context) {
        language = ?, email_count = email_count + 1, last_emailed_at = datetime('now'),
        next_follow_at = ?, updated_at = datetime('now') WHERE id = ?`
     ).bind(lang, nextFollow, leadId).run();
-    return jsonResponse({ ok: true, mode: "manual_logged", nextFollow, followDays });
+    return jsonResponse({ ok: true, mode: "manual_logged", nextFollow, followDays, ...(unsubscribedWarning ? { warning: unsubscribedWarning } : {}) });
   }
 
   if (action === "send") {
@@ -1201,20 +1218,36 @@ async function handleOutreachPost(context) {
     const acct = accounts.find((a) => a.sender_email === fromAddr);
     const fromName = (acct && acct.sender_name) || userSettings.sender_name || "WILD GEESE";
     const operator = (context.data && context.data.user && context.data.user.name) || "蒋子文";
+    // 合规与防封号：已退订/退信不发、每个发件地址每日上限、同一地址防重复发送（见 _outreach_guard.js）
+    await ensureTrackingSchema(env);
+    await ensureOutreachGuardSchema(env);
+    const blocked = await checkBeforeSend(env, { lead, toEmail, fromEmail: fromAddr, stage, confirmDuplicate: body.confirmDuplicate === true });
+    if (blocked) {
+      return jsonResponse({ ok: false, error: blocked.error, message: blocked.message }, blocked.status);
+    }
     // 打开/点击追踪：先记台账拿 token 再发（对方秒开也不会丢记录），发送失败删台账不改状态。
     // 只对后台直发生效；Gmail 手动发的没有像素，追踪不到。
     let logId = null;
     try {
-      await ensureTrackingSchema(env);
       const trackToken = newTrackToken();
+      const origin = new URL(request.url).origin;
+      const unsubUrl = unsubscribeUrl(origin, trackToken);
+      const finalBody = withUnsubscribeFooter(emailBody, lang, unsubUrl).slice(0, 8400);
       const ins = await env.DB.prepare(
         `INSERT INTO crm_email_logs (lead_id, to_email, from_email, language, subject, body, status, operator, stage, track_token)
          VALUES (?, ?, ?, ?, ?, ?, 'sending', ?, ?, ?)`
-      ).bind(leadId, toEmail, fromAddr, lang, subject, emailBody, operator, stage, trackToken).run();
+      ).bind(leadId, toEmail, fromAddr, lang, subject, finalBody, operator, stage, trackToken).run();
       logId = ins && ins.meta && ins.meta.last_row_id;
-      const origin = new URL(request.url).origin;
-      const html = buildTrackedHtml(emailBody, { origin, token: trackToken });
-      await sendViaSmtp(env, { fromEmail: fromAddr, fromName, to: toEmail, subject, body: emailBody, html });
+      if (logId && !(await claimSendingSlot(env, logId, toEmail))) {
+        await env.DB.prepare(`DELETE FROM crm_email_logs WHERE id = ?`).bind(logId).run();
+        logId = null;
+        return jsonResponse({ ok: false, error: "duplicate_in_progress", message: `${toEmail} 刚刚已有一封正在发送或刚发出，已拦下这次重复发送` }, 409);
+      }
+      const html = buildTrackedHtml(finalBody, { origin, token: trackToken });
+      await sendViaSmtp(env, {
+        fromEmail: fromAddr, fromName, to: toEmail, subject, body: finalBody, html,
+        extraHeaders: unsubscribeHeaders(unsubUrl, fromAddr)
+      });
     } catch (e) {
       if (logId) { try { await env.DB.prepare(`DELETE FROM crm_email_logs WHERE id = ?`).bind(logId).run(); } catch {} }
       return jsonResponse({ ok: false, error: "send_failed", message: String(e && e.message || e) }, 422);

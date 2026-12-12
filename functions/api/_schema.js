@@ -82,7 +82,9 @@ export const LEAD_EXTRA = [
   ["crm_leads", "founded_year", "INTEGER DEFAULT 0"],
   ["crm_leads", "branch_count", "INTEGER DEFAULT 0"],
   ["crm_leads", "has_ecommerce", "TEXT DEFAULT 'unknown'"],
-  ["crm_leads", "expansion_signals", "TEXT DEFAULT ''"]
+  ["crm_leads", "expansion_signals", "TEXT DEFAULT ''"],
+  // 0023: 退订/勿再联系（对方点了退订链接或邮箱客户端一键退订；服务端据此拒发）
+  ["crm_leads", "do_not_contact", "INTEGER DEFAULT 0"]
 ];
 // 0014: 博客中文标题（后台列表显示用；没有中文版文章时手动填，不影响前台）
 export const POST_EXTRA = [

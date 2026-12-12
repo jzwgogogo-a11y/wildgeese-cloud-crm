@@ -195,7 +195,7 @@ function wrap76(s) {
   return s.replace(/(.{76})/g, "$1\r\n");
 }
 
-function buildMessage({ fromEmail, fromName, to, subject, body, html }) {
+function buildMessage({ fromEmail, fromName, to, subject, body, html, extraHeaders }) {
   const domain = fromEmail.split("@")[1] || "wildgeeseworkwear.com";
   const msgId = `<${Date.now()}.${Math.random().toString(36).slice(2, 10)}@${domain}>`;
   const headers = [
@@ -206,6 +206,10 @@ function buildMessage({ fromEmail, fromName, to, subject, body, html }) {
     `Message-ID: ${msgId}`,
     "MIME-Version: 1.0"
   ];
+  // 额外邮件头（如 List-Unsubscribe）：只收单行、无换行注入的 "Name: value"
+  for (const h of extraHeaders || []) {
+    if (typeof h === "string" && /^[A-Za-z][A-Za-z0-9-]*: [^\r\n]+$/.test(h)) headers.push(h);
+  }
   const textB64 = wrap76(b64encode(new TextEncoder().encode(String(body || "").replace(/\r?\n/g, "\r\n"))));
   if (!html) {
     headers.push("Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: base64");
@@ -307,7 +311,7 @@ function smtpErrorText(reply, ctx) {
   return `SMTP 错误 ${reply.code}：${String(reply.text || "").slice(0, 200)}`;
 }
 
-export async function sendViaSmtp(env, { fromEmail, fromName, to, subject, body, html }) {
+export async function sendViaSmtp(env, { fromEmail, fromName, to, subject, body, html, extraHeaders }) {
   const from = normalizeEmail(fromEmail);
   const rcpt = String(to || "").trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rcpt)) throw new Error("收件邮箱格式不正确");
@@ -356,7 +360,7 @@ export async function sendViaSmtp(env, { fromEmail, fromName, to, subject, body,
     await conn.cmd(`MAIL FROM:<${from}>`, [250]);
     await conn.cmd(`RCPT TO:<${rcpt}>`, [250, 251]);
     await conn.cmd("DATA", [354]);
-    await conn.writer.write(new TextEncoder().encode(buildMessage({ fromEmail: from, fromName, to: rcpt, subject, body, html }) + ".\r\n"));
+    await conn.writer.write(new TextEncoder().encode(buildMessage({ fromEmail: from, fromName, to: rcpt, subject, body, html, extraHeaders }) + ".\r\n"));
     reply = await conn.readReply();
     if (reply.code !== 250) throw new Error(smtpErrorText(reply, conn.ctx));
     try { await conn.cmd("QUIT", [221]); } catch {}
