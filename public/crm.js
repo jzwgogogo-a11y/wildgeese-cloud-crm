@@ -113,7 +113,7 @@
     museCountPreset: 20,
     museCustomCount: 35,
     museMinScorePreset: 80,
-    museCustomMinScore: 60,
+    museCustomMinScore: 85,
     museProductKeywords: DEFAULT_PRODUCT_KEYWORDS,
     museIndustry: DEFAULT_INDUSTRY,
     museCustomerTypes: [...CUSTOMER_TYPE_OPTIONS],
@@ -126,6 +126,11 @@
     draftStage: "intro",
     loadedOnce: false
   };
+
+  // 评分阈值：以后端 /api/admin/leads 返回的 scoreRules 为准（唯一来源 functions/api/_scoring_rules.js），
+  // 这里只是接口没返回前的兜底默认值，数值与后端一致。
+  const scoreRules = { keyThreshold: 80, grades: { S: 85, A: 70, B: 50 }, doubleHigh: { value: 80, breakthrough: 70 }, competitorCap: 55, batchSendMinScore: 60, summary: "" };
+  const KEY_TH = () => scoreRules.keyThreshold;
 
   // 搜客配置持久化：刷新页面不丢失（以前只存内存，刷新回默认 Germany/20家/65分）
   const MUSE_CFG_KEY = "wg_muse_search_config_v1";
@@ -147,6 +152,8 @@
       for (const k of ["museTarget","museCountPreset","museCustomCount","museMinScorePreset","museCustomMinScore","museProductKeywords","museIndustry","museSenderUserId"]) {
         if (cfg[k] !== undefined && cfg[k] !== null && cfg[k] !== "") crmState[k] = cfg[k];
       }
+      // 旧版保存过 65/50 分档：低于关键线的门槛后端会直接丢弃，统一改回关键线
+      if (typeof crmState.museMinScorePreset === "number" && crmState.museMinScorePreset < KEY_TH()) crmState.museMinScorePreset = KEY_TH();
       if (Array.isArray(cfg.museCustomerTypes) && cfg.museCustomerTypes.length) {
         crmState.museCustomerTypes = cfg.museCustomerTypes.filter((t) => CUSTOMER_TYPE_OPTIONS.includes(t));
         if (!crmState.museCustomerTypes.length) crmState.museCustomerTypes = [...CUSTOMER_TYPE_OPTIONS];
@@ -162,9 +169,10 @@
   }
 
   function getMuseMinScore() {
+    // 门槛不能低于关键线：低于关键线的线索后端一律丢弃，设得再低也收不进来
     return crmState.museMinScorePreset === "custom"
-      ? Math.max(30, Math.min(80, Number(crmState.museCustomMinScore) || 65))
-      : Number(crmState.museMinScorePreset) || 65;
+      ? Math.max(KEY_TH(), Math.min(95, Number(crmState.museCustomMinScore) || KEY_TH()))
+      : Math.max(KEY_TH(), Number(crmState.museMinScorePreset) || KEY_TH());
   }
 
   function getMuseProductKeywords() {
@@ -436,6 +444,7 @@
       crmState.recentRuns = data.recentRuns || [];
       if (data.currentUser) crmState.currentUser = data.currentUser;
       if (Array.isArray(data.users) && data.users.length) crmState.users = data.users;
+      if (data.scoreRules && Number(data.scoreRules.keyThreshold) > 0) Object.assign(scoreRules, data.scoreRules);
       crmState.loadedOnce = true;
       updateNavBadge();
       renderCrm();
@@ -476,7 +485,7 @@
         </div>
         <div class="head-acts" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button type="button" class="crm-btn primary" id="crm-add-btn">+ 新增线索</button>
-          <button type="button" class="crm-btn" id="crm-batch-send-btn">批量发送首封（≥60分）</button>
+          <button type="button" class="crm-btn" id="crm-batch-send-btn">批量发送首封</button>
           <details class="crm-more"><summary>更多</summary><div class="crm-more-menu">
             <button type="button" class="crm-btn" id="crm-sync-inq">同步官网询盘</button>
             <button type="button" class="crm-btn" id="crm-import-btn">导入 CSV / JSON</button>
@@ -605,9 +614,9 @@
             <td class="lead-co">
               <div class="lead-co-top">
                 <button type="button" class="lead-name" data-detail-id="${item.id}" title="查看详情">${esc(item.company)}</button>
-                <button type="button" class="crm-score-btn ${qCls}" data-score-id="${item.id}" title="价值分（占100%，按价值排名入库，≥80进关键库）。点击查看拆解">价值 ${item.quality_score || 0}</button>
+                <button type="button" class="crm-score-btn ${qCls}" data-score-id="${item.id}" title="价值分（占100%，按价值排名入库，≥${KEY_TH()}进关键库）。点击查看拆解">价值 ${item.quality_score || 0}</button>
                 <button type="button" class="crm-score-btn crm-grade-c" data-score-id="${item.id}" title="突破记录（只记录展示、不算分、不进排名）：体量/痛点/中国供应链/决策人可达性。点击看拆解" style="opacity:.65;font-size:11px">突破记录 ${item.breakthrough_score ?? "—"}</button>
-                ${item.is_double_high ? `<span class="crm-pill done" title="价值≥80且突破记录≥70（展示标签，突破不计分）：优先发信、优先跟进">重点攻坚</span>` : ""}
+                ${item.is_double_high ? `<span class="crm-pill done" title="价值≥${scoreRules.doubleHigh.value}且突破记录≥${scoreRules.doubleHigh.breakthrough}（展示标签，突破不计分）：优先发信、优先跟进">重点攻坚</span>` : ""}
                 ${Number(item.do_not_contact || 0) === 1 ? `<span class="crm-pill" style="background:#fee2e2;color:#b91c1c" title="对方已点退订，系统不再给他发开发信">已退订</span>` : ""}
               </div>
               <div class="lead-sub">${site ? `<a href="${esc(item.website)}" target="_blank" rel="noopener">${esc(site)}</a>` : ""}${site && item.business_type ? `<i>·</i>` : ""}${item.business_type ? `<span>${esc(item.business_type)}</span>` : ""}</div>
@@ -652,7 +661,7 @@
             </td>
           </tr>`;
         }).join("")
-      : `<tr><td colspan="6" class="lead-empty">${isSent ? "已发信库暂无符合条件的客户——发过开发信但未回复的客户会自动转到这里，不再占用关键线索名额；回复/高意向/成交后自动回关键线索库" : isKey ? "关键线索库暂无符合条件的客户，可在抓取库点「升为关键线索」，或等客户回复后自动升级" : "抓取库已清空——新搜客/导入只入关键线索库（价值分≥80），未达标直接丢弃不保留"}，可清空筛选，或切到「自动化搜客」让 Muse 批量挖掘</td></tr>`;
+      : `<tr><td colspan="6" class="lead-empty">${isSent ? "已发信库暂无符合条件的客户——发过开发信但未回复的客户会自动转到这里，不再占用关键线索名额；回复/高意向/成交后自动回关键线索库" : isKey ? "关键线索库暂无符合条件的客户，可在抓取库点「升为关键线索」，或等客户回复后自动升级" : `抓取库已清空——新搜客/导入只入关键线索库（价值分≥${KEY_TH()}），未达标直接丢弃不保留`}，可清空筛选，或切到「自动化搜客」让 Muse 批量挖掘</td></tr>`;
 
     const isMine = crmState.ownerFilter === crmState.currentUser.name;
     const hasActiveChip = isMine || crmState.qualityFilter || crmState.hasContactOnly || crmState.openedNoReplyOnly || crmState.channelVerdictFilter || crmState.dueOnly || crmState.statusFilter || crmState.countryFilter || crmState.channelFilter || crmState.sizeFilter;
@@ -661,7 +670,7 @@
       <div class="crm-qbar">
         <span class="crm-sort-seg" aria-label="排序">
           <button type="button" class="${crmState.sortBy === "quality" ? "on" : ""}" data-sort-by="quality" title="价值分高的排前面（价值占100%，默认）">按价值分</button>
-          <button type="button" class="${crmState.sortBy === "priority" ? "on" : ""}" data-sort-by="priority" title="重点攻坚（价值≥80且突破记录≥70，展示标签）排前面，同组内按价值分">重点攻坚优先</button>
+          <button type="button" class="${crmState.sortBy === "priority" ? "on" : ""}" data-sort-by="priority" title="重点攻坚（价值≥${scoreRules.doubleHigh.value}且突破记录≥${scoreRules.doubleHigh.breakthrough}，展示标签）排前面，同组内按价值分">重点攻坚优先</button>
           <button type="button" class="${crmState.sortBy === "breakthrough" ? "on" : ""}" data-sort-by="breakthrough" title="突破记录高的排前面（只记录不算分，仅参考）">按突破记录</button>
           <button type="button" class="${crmState.sortBy === "newest" ? "on" : ""}" data-sort-by="newest" title="最近搜客查到/入库的排前面">最近查找</button>
           <button type="button" class="${crmState.sortBy === "urgent" ? "on" : ""}" data-sort-by="urgent" title="到期跟进的排前面">跟进紧急</button>
@@ -916,7 +925,7 @@
             <div>
               <h3 style="margin:0">价值分拆解 · ${esc(lead.company)}</h3>
               <div style="font-size:12px;color:#6b7280;margin-top:2px">
-                价值分 <b>${lead.quality_score} / 100</b>（占100%，静态满分100、无动态分，${esc(lead.quality_grade)} 级，≥80进关键库） · 突破记录 <b>${lead.breakthrough_score ?? "—"} / 100</b>（只记录不算分）${lead.is_double_high ? " · <b>重点攻坚</b>" : ""}${lead.breakthrough_estimated ? " · 突破记录含估算，待核实" : ""}
+                价值分 <b>${lead.quality_score} / 100</b>（占100%，静态满分100、无动态分，${esc(lead.quality_grade)} 级，≥${KEY_TH()}进关键库） · 突破记录 <b>${lead.breakthrough_score ?? "—"} / 100</b>（只记录不算分）${lead.is_double_high ? " · <b>重点攻坚</b>" : ""}${lead.breakthrough_estimated ? " · 突破记录含估算，待核实" : ""}
               </div>
             </div>
             <button type="button" class="crm-btn" id="score-close">关闭</button>
@@ -926,7 +935,7 @@
           <div style="font-size:13px;font-weight:700;margin-bottom:6px">价值分 ${lead.quality_score} / 100（客户值多少钱）</div>
           <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px">${rows}</div>
           <div style="font-size:12px;color:#6b7280;margin-top:10px;line-height:1.6">
-            分级标准：<b>S 级</b> (85–100) · <b>A 级</b> (70–84，≥80进关键库) · <b>B 级</b> (50–69，潜力待补全) · <b>C 级</b> (&lt;50 或退信)。静态满分100，无动态分。
+            分级标准：<b>S 级</b> (${scoreRules.grades.S}–100) · <b>A 级</b> (${scoreRules.grades.A}–${scoreRules.grades.S - 1}，≥${KEY_TH()}进关键库) · <b>B 级</b> (${scoreRules.grades.B}–${scoreRules.grades.A - 1}，潜力待补全) · <b>C 级</b> (&lt;${scoreRules.grades.B} 或退信)。静态满分100，无动态分。
           </div>
         </div>
       </div>
@@ -1005,7 +1014,7 @@
                 ${esc(LIBRARY_LABEL[lead.lead_library] || "抓取库")} · ${esc(st.text)}
               </div>
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
-                <span style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:6px 12px;font-size:13px;color:#1e3a8a" title="价值占100%，≥80进关键库">价值 <b style="font-size:20px">${lead.quality_score || 0}</b> 分（${esc(lead.quality_grade || "B")}级）</span>
+                <span style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:6px 12px;font-size:13px;color:#1e3a8a" title="价值占100%，≥${KEY_TH()}进关键库">价值 <b style="font-size:20px">${lead.quality_score || 0}</b> 分（${esc(lead.quality_grade || "B")}级）</span>
                 <span style="background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:6px 12px;font-size:12px;color:#7c2d12;opacity:.75" title="只记录展示，不算分、不进排名">突破记录 ${lead.breakthrough_score ?? "—"}（不计分）</span>
                 ${lead.is_double_high ? `<span style="background:#dc2626;color:#fff;border-radius:999px;padding:5px 12px;font-size:13px;font-weight:700">重点攻坚</span>` : ""}
                 ${lead.breakthrough_estimated ? `<span style="font-size:12px;color:#b45309">突破记录含估算，待核实</span>` : ""}
@@ -1072,7 +1081,7 @@ ${section("⑤ 联系与跟进", [
           ].join(""))}
 ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · 突破记录 " + (lead.breakthrough_score ?? "—") + " 不计分" + (lead.is_double_high ? " · 重点攻坚" : "") + "）", [
             `<div style="font-size:13px;font-weight:700;color:#7c2d12;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:6px 10px;margin:4px 0">突破记录 ${lead.breakthrough_score ?? "—"}/100（只记录展示，不算分、不进排名）</div>`,
-            row("总分判定", esc(`价值 ${lead.quality_score || 0} 分（占100%，≥80进关键库）· 突破记录 ${lead.breakthrough_score ?? "—"}（不计分）` + (lead.is_double_high ? " · 重点攻坚（价值≥80且突破记录≥70，展示标签）" : "") + (lead.breakthrough_estimated ? " · 突破记录含估算，证据补齐后自动重算" : ""))),
+            row("总分判定", esc(`价值 ${lead.quality_score || 0} 分（占100%，≥${KEY_TH()}进关键库）· 突破记录 ${lead.breakthrough_score ?? "—"}（不计分）` + (lead.is_double_high ? ` · 重点攻坚（价值≥${scoreRules.doubleHigh.value}且突破记录≥${scoreRules.doubleHigh.breakthrough}，展示标签）` : "") + (lead.breakthrough_estimated ? " · 突破记录含估算，证据补齐后自动重算" : ""))),
             btRows,
             row("现成痛点", esc(lead.pain_points), "暂无证据（起订量/补单/交期/品类缺口，查到写进编辑补录）"),
             row("是否从中国进口", esc(TRI_LABEL[lead.imports_from_china] || "未知（待核实）")),
@@ -1081,7 +1090,7 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
             `<div style="font-size:13px;font-weight:700;color:#1e3a8a;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:6px 10px;margin:10px 0 4px">价值评分 ${lead.quality_score || 0}/100（客户值多少钱 · 静态满分100，无动态分）</div>`,
             breakdownRows || row("评分", "", "暂无")
           ].join(""))}
-          <div style="font-size:12px;color:#6b7280;line-height:1.6">标「未查」的是还没核查、「暂无」的是查过或本就为空，点「编辑补录」可以补。未发信价值分 ≥80 进关键线索库（突破记录不计分）；已发信未回复自动转「已发信」库、不占关键名额，已回复/高意向/已成交回关键线索库；手动移动与发信状态冲突时以发信状态为准。</div>
+          <div style="font-size:12px;color:#6b7280;line-height:1.6">标「未查」的是还没核查、「暂无」的是查过或本就为空，点「编辑补录」可以补。未发信价值分 ≥${KEY_TH()} 进关键线索库（突破记录不计分）；已发信未回复自动转「已发信」库、不占关键名额，已回复/高意向/已成交回关键线索库；手动移动与发信状态冲突时以发信状态为准。</div>
         </div>
       </div>
     `;
@@ -1168,13 +1177,12 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
           </div>
 
           <div class="crm-cfg-group crm-cfg-span-4">
-            <span class="crm-cfg-label">3. 最低价值分门槛（满分 100，关键线 80）</span>
+            <span class="crm-cfg-label">3. 最低价值分门槛（满分 100，关键线 ${KEY_TH()}，不能低于关键线）</span>
             <div class="crm-seg">
-              <button type="button" class="${crmState.museMinScorePreset === 65 ? "on" : ""}" data-score-preset="65">≥ 65 分 (A级)</button>
-              <button type="button" class="${crmState.museMinScorePreset === 50 ? "on" : ""}" data-score-preset="50">≥ 50 分 (B级+)</button>
-              <button type="button" class="${crmState.museMinScorePreset === 80 ? "on" : ""}" data-score-preset="80">≥ 80 分 (关键线)</button>
+              <button type="button" class="${crmState.museMinScorePreset === KEY_TH() ? "on" : ""}" data-score-preset="${KEY_TH()}">≥ ${KEY_TH()} 分 (关键线)</button>
+              <button type="button" class="${crmState.museMinScorePreset === scoreRules.grades.S ? "on" : ""}" data-score-preset="${scoreRules.grades.S}">≥ ${scoreRules.grades.S} 分 (S级)</button>
               <button type="button" class="${crmState.museMinScorePreset === "custom" ? "on" : ""}" data-score-preset="custom">自定义</button>
-              ${crmState.museMinScorePreset === "custom" ? `<input type="number" min="30" max="95" id="muse-custom-score" value="${esc(crmState.museCustomMinScore)}" style="width:68px;height:30px;padding:0 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:12px" />` : ""}
+              ${crmState.museMinScorePreset === "custom" ? `<input type="number" min="${KEY_TH()}" max="95" id="muse-custom-score" value="${esc(crmState.museCustomMinScore)}" style="width:68px;height:30px;padding:0 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:12px" />` : ""}
             </div>
           </div>
         </div>
@@ -1266,7 +1274,7 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
             <div class="crm-flow-step"><span>STEP 05</span><span>自动入库</span></div>
             <div class="crm-flow-title">直推至「获客线索」</div>
             <div class="crm-flow-hint">${crmState.flowOpen[5] ? "点击收起 ▾" : "点击查看 ▸"}</div>
-            <div class="crm-flow-desc">只写入关键线索库（价值分≥80，未达标直接丢弃不保留），打上来源途径与品类标签、匹配 8 语种开发信，并生成本次入库战报。</div>
+            <div class="crm-flow-desc">只写入关键线索库（价值分≥${KEY_TH()}，未达标直接丢弃不保留），打上来源途径与品类标签、匹配 8 语种开发信，并生成本次入库战报。</div>
             <div class="crm-flow-badges"><span class="crm-flow-badge">零手动导入</span><span class="crm-flow-badge">自动配语种</span></div>
           </div>
         </div>
@@ -1317,7 +1325,7 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
     const customScoreEl = document.getElementById("muse-custom-score");
     if (customScoreEl) {
       customScoreEl.addEventListener("change", (e) => {
-        crmState.museCustomMinScore = Math.max(30, Math.min(80, Number(e.target.value) || 65));
+        crmState.museCustomMinScore = Math.max(KEY_TH(), Math.min(95, Number(e.target.value) || KEY_TH()));
         renderCrm();
       });
     }
@@ -1853,7 +1861,7 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
           body: JSON.stringify(payload)
         });
         if (!isEdit && !saveRes.inserted) {
-          return toast(saveRes.filteredCompetitor ? "未保存：判定为同行制造商，不入库" : saveRes.filteredBelowKey ? "未保存：价值分未达 70 分，只入关键库规则下直接丢弃（已回复/高意向/询盘客户除外）" : "未保存：与已有线索重复", true);
+          return toast(saveRes.filteredCompetitor ? "未保存：判定为同行制造商，不入库" : saveRes.filteredBelowKey ? `未保存：价值分未达 ${KEY_TH()} 分，只入关键库规则下直接丢弃（已回复/高意向/询盘客户除外）` : "未保存：与已有线索重复", true);
         }
         toast(isEdit ? "线索已更新" : "线索已新增到关键线索库");
         close();
@@ -1922,7 +1930,7 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
             <h3 style="margin:0">批量导入线索（支持 Muse JSON 或 CSV）</h3>
             <button type="button" class="crm-btn" id="imp-close">关闭</button>
           </div>
-          <p style="font-size:12px;color:#6b7280;margin:0 0 10px">直接粘贴 Muse 输出的 JSON 数组，或上传/粘贴 CSV 表格，系统自动按邮箱/主域名去重、自动评分并识别开发信语言。只入关键线索库：价值分 &lt;70 直接丢弃不保留（已回复/高意向/询盘客户除外；突破记录不计分）。深挖补全文件请勾选下面「深挖补全更新」：按邮箱/公司名匹配已有线索只补字段，不新建、不改发信状态，匹配不到的只报数不入库。</p>
+          <p style="font-size:12px;color:#6b7280;margin:0 0 10px">直接粘贴 Muse 输出的 JSON 数组，或上传/粘贴 CSV 表格，系统自动按邮箱/主域名去重、自动评分并识别开发信语言。只入关键线索库：价值分 &lt;${KEY_TH()} 直接丢弃不保留（已回复/高意向/询盘客户除外；突破记录不计分）。深挖补全文件请勾选下面「深挖补全更新」：按邮箱/公司名匹配已有线索只补字段，不新建、不改发信状态，匹配不到的只报数不入库。</p>
           <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:#374151;margin:0 0 10px;cursor:pointer"><input type="checkbox" id="imp-update" /> 深挖补全更新（只更新已有线索，不新建）</label>
           <input type="file" id="imp-file" accept=".json,.csv,.txt" style="margin-bottom:10px;font-size:12px" />
           <textarea class="crm-ta" id="imp-text" rows="10" placeholder='[{"company":"Example GmbH","contact":"Max Weber","contact_title":"Purchasing Manager","email":"m.weber@example.de","country":"Germany","muse_channel":"google"}]'></textarea>
@@ -2000,11 +2008,11 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
     });
   }
 
-  const BATCH_SEND_MIN_SCORE = 60;
+  const BATCH_SEND_MIN_SCORE = () => scoreRules.batchSendMinScore;
   const BATCH_SEND_FROM = "sales@mail.wildgeeseworkwear.com";
   const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  // 批量发送首封：只发 status=new、email_count=0、有邮箱、价值分(quality_score)≥60 的线索
+  // 批量发送首封：只发 status=new、email_count=0、有邮箱、价值分(quality_score)≥scoreRules.batchSendMinScore 的线索
   async function openBatchSendModal() {
     if (crmState.batchSending) { toast("批量发送正在进行中", true); return; }
     const modalRoot = document.getElementById("crm-modal-root");
@@ -2022,7 +2030,7 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
     let batchScope = crmState.tab === "key" ? "key" : "all";
     const scopedPending = () => (batchScope === "key" ? pending.filter((it) => it.lead_library === "key") : pending);
     const eligibleOf = () => scopedPending()
-      .filter((it) => (it.email || "").trim() && Number(it.do_not_contact || 0) !== 1 && Number(it.quality_score || 0) >= BATCH_SEND_MIN_SCORE)
+      .filter((it) => (it.email || "").trim() && Number(it.do_not_contact || 0) !== 1 && Number(it.quality_score || 0) >= BATCH_SEND_MIN_SCORE())
       .sort((a, b) => (Number(b.quality_score || 0) - Number(a.quality_score || 0)) || (Number(b.is_double_high) - Number(a.is_double_high)));
     let batchLimit = 20;
     // 每日上限（服务端按发件地址滚动 24 小时计，超了会直接拒发）：本批最多发「今天剩余额度」家
@@ -2067,7 +2075,7 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
       const sel = selectedLeads();
       const scoped = scopedPending();
       const eligible = eligibleOf();
-      const skipLow = scoped.filter((it) => (it.email || "").trim() && Number(it.quality_score || 0) < BATCH_SEND_MIN_SCORE).length;
+      const skipLow = scoped.filter((it) => (it.email || "").trim() && Number(it.quality_score || 0) < BATCH_SEND_MIN_SCORE()).length;
       const skipNoEmail = scoped.filter((it) => !(it.email || "").trim()).length;
       const skipUnsub = scoped.filter((it) => (it.email || "").trim() && Number(it.do_not_contact || 0) === 1).length;
       const skipped = scoped.length - eligible.length;
@@ -2077,7 +2085,7 @@ ${section("⑥ 评分拆解（价值 " + (lead.quality_score || 0) + " 分 · �
       document.getElementById("batch-summary").innerHTML =
         `发送范围：<b>${batchScope === "key" ? "只发关键线索" : "全部待发"}</b>，将发送 <b>${sel.length} 家</b>（按价值分排序，重点攻坚同分优先${sel.length ? `，最高价值 ${hi} 分、最低价值 ${lo} 分` : ""}）<br>` +
         (remain > 0 ? `剩余待发 ${remain} 家留待下批<br>` : "") +
-        `跳过 ${skipped} 家（${BATCH_SEND_MIN_SCORE} 分以下 ${skipLow} 家、无邮箱 ${skipNoEmail} 家${skipUnsub ? `、已退订 ${skipUnsub} 家` : ""}）<br>` +
+        `跳过 ${skipped} 家（${BATCH_SEND_MIN_SCORE()} 分以下 ${skipLow} 家、无邮箱 ${skipNoEmail} 家${skipUnsub ? `、已退订 ${skipUnsub} 家` : ""}）<br>` +
         `发件邮箱：${BATCH_SEND_FROM}，每封按客户信息个性化生成、末尾自动带退订链接，间隔约 2.5 秒逐封发送<br>` +
         (quota ? `每日上限：这个发件邮箱近 24 小时已发 <b>${quota.used}</b> 封，上限 ${quota.limit} 封，今天还能发 <b>${quota.remaining}</b> 封${quota.remaining === 0 ? "（今天额度已用完，明天再发）" : ""}<br>` : "") +
         `发送过程中请不要关闭这个页面（关闭会中断，已发的不受影响）`;
